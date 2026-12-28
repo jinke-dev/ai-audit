@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/a2872666297-collab/ai-audit/actions/workflows/ci.yml"><img src="https://github.com/a2872666297-collab/ai-audit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/a2872666297-collab/ai-audit/releases/latest"><img src="https://img.shields.io/github/v/release/a2872666297-collab/ai-audit?label=release" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/a2872666297-collab/ai-audit" alt="MIT License"></a>
+  <a href="https://github.com/jinke-dev/ai-audit/actions/workflows/ci.yml"><img src="https://github.com/jinke-dev/ai-audit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/jinke-dev/ai-audit/releases/latest"><img src="https://img.shields.io/github/v/release/jinke-dev/ai-audit?label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jinke-dev/ai-audit" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/interface-Skill%20%C2%B7%20CLI%20%C2%B7%20MCP-6366f1" alt="Skill · CLI · MCP">
 </p>
@@ -33,7 +33,7 @@
 | **证据** | E0 文档声明 → E1 代码/配置 → E2 可重复测试/静态检查 → E3 真实产出 → E4 持续业务效果；没证据写未验证 |
 | **主闭环** | 审计 → 最小改造 → 验证；按需教学；调研 → 受控自我迭代；私有项目 → 安全开源 |
 | **运行环境** | Python 3.12+；核心确定性工具仅用标准库 |
-| **当前版本** | `v1.18.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/a2872666297-collab/ai-audit/releases/latest) |
+| **当前版本** | `v1.18.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 四矩阵全量测试 + 开源发布只读自检 |
 
 ## 为什么不是“又一个 AI code review”？
@@ -81,7 +81,7 @@ flowchart LR
 ## 60 秒上手
 
 ```bash
-git clone https://github.com/a2872666297-collab/ai-audit.git
+git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
 python tools/auditkit.py integrate install    # 安装共享 Skill/CLI（不擅自改 harness 配置）

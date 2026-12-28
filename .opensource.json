@@ -7,7 +7,7 @@
   "report": "dist/ai-audit-opensource-report.json",
   "git_init": true,
   "git_name": "金科",
-  "git_email": "a2872666297-collab@users.noreply.github.com",
+  "git_email": "274486529+jinke-dev@users.noreply.github.com",
   "branch": "main",
   "allow_hits": [
     "tests/test_agent_practice.py::generic_assignment",
