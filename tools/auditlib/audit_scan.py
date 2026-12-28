@@ -18,7 +18,7 @@ from pathlib import Path
 from .core import (
     AuditError, CODE_EXTS, CONTENT_OUTPUT_EXTS, IGNORE_FILE_NAMES, MANIFEST_NAMES, OUTPUT_DIR_NAMES,
     TEXT_EXTS, _norm_rel_path, _target_for_slug, audit_dir, count_lines, find_secret_matches, home_dir,
-    is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
+    is_generated_path, is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
     redact_text, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
 )
 from .agentguard import summarize_coding_agent_surface
@@ -55,14 +55,15 @@ def cmd_scan(args) -> int:
         low = name.lower()
         depth = rel.count("/")
 
-        if ext in TEXT_EXTS and info["size"] <= 1_000_000:
+        generated = is_generated_path(rel)
+        if ext in TEXT_EXTS and info["size"] <= 1_000_000 and not generated:
             lines_total += count_lines(read_text(target / rel))
 
         if low in MANIFEST_NAMES or low.endswith(".csproj"):
             if len(manifests) < 30:
                 manifests.append(rel)
         is_entry = name in entry_names or low in {n.lower() for n in entry_names}
-        if not is_entry and ext in {".py", ".js", ".ts", ".mjs", ".cjs"} and info["size"] <= 100_000 and len(entries) < 30:
+        if not is_entry and not generated and ext in {".py", ".js", ".ts", ".mjs", ".cjs"} and info["size"] <= 100_000 and len(entries) < 30:
             head = read_text(target / rel, limit=20000)
             if "__name__ == " in head or "__main__" in head or "app.listen(" in head or "createServer(" in head:
                 is_entry = True
