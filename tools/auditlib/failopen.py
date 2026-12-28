@@ -16,10 +16,27 @@ import re
 from pathlib import Path
 
 _EXCEPT_RE = re.compile(r"\bexcept\b[^:]*:")
-_SWALLOW_HEAD_RE = re.compile(r"^(pass|continue|return\s*(?:\[\]|\{\}|None|''|\"\"))\s*(?:#.*)?$")
+_SWALLOW_HEAD_RE = re.compile(
+    r"^(pass|continue|return\s*(?:\[\]|\{\}|None|''|\"\"))\s*(?:#.*)?$"
+)
+_EMPTY_ASSIGN_RE = re.compile(
+    r"^[A-Za-z_][\w.\[\]'\"]*\s*=\s*(?:\[\]|\{\}|None|''|\"\")\s*(?:#.*)?$"
+)
 _OPTIONAL_RE = re.compile(
     r"不挡出稿|永不挡|图是加分项|加分项.*不挡|不阻断.*出稿|不挡写|fail[-_ ]?open|失败.*跳过|跳过.*不挡"
 )
+
+
+def _is_swallow(first: str) -> bool:
+    return bool(_SWALLOW_HEAD_RE.match(first) or _EMPTY_ASSIGN_RE.match(first))
+
+
+def _top_by_file(rows: list[dict], limit: int = 20) -> list[dict]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row["path"]] = counts.get(row["path"], 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [{"path": p, "count": c} for p, c in ranked[:limit]]
 
 
 def failopen_payload(target: Path, code_rels: list[str], read_text_fn) -> dict:
@@ -40,11 +57,12 @@ def failopen_payload(target: Path, code_rels: list[str], read_text_fn) -> dict:
             m = _EXCEPT_RE.search(line)
             if not m:
                 continue
-            inline = line[m.end():].strip()
+            inline = line[m.end() :].split("#", 1)[0].strip()
             if inline:
-                first = inline.split("#", 1)[0].strip()
-                if _SWALLOW_HEAD_RE.match(first):
-                    swallows.append({"path": rel, "line": i + 1, "code": line.strip()[:140]})
+                if _is_swallow(inline):
+                    swallows.append(
+                        {"path": rel, "line": i + 1, "code": line.strip()[:140]}
+                    )
                 continue
             indent = len(line) - len(line.lstrip())
             parts: list[str] = []
@@ -59,16 +77,22 @@ def failopen_payload(target: Path, code_rels: list[str], read_text_fn) -> dict:
                     break
             if parts:
                 first = parts[0].split("#", 1)[0].strip()
-                if _SWALLOW_HEAD_RE.match(first):
-                    swallows.append({"path": rel, "line": i + 1, "code": line.strip()[:140]})
+                if _is_swallow(first):
+                    swallows.append(
+                        {"path": rel, "line": i + 1, "code": line.strip()[:140]}
+                    )
         for i, line in enumerate(lines):
             if _OPTIONAL_RE.search(line):
-                optional.append({"path": rel, "line": i + 1, "code": line.strip()[:140]})
+                optional.append(
+                    {"path": rel, "line": i + 1, "code": line.strip()[:140]}
+                )
     return {
         "scanned_files": scanned,
         "swallow_except_count": len(swallows),
         "swallow_samples": swallows[:40],
         "optional_cue_count": len(optional),
         "optional_cue_samples": optional[:30],
+        "swallow_by_file": _top_by_file(swallows),
+        "optional_by_file": _top_by_file(optional),
         "note": "启发式线索，不计分、不改 complete 门槛；审计员须在 rel-validation / rel-output-check / obs-error / test-delivery-gap 中反证或列为发现：关键产出链路的失败不能静默降级成空产出。",
     }
