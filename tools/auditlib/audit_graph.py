@@ -288,7 +288,9 @@ def cmd_checks(args) -> int:
         "test_files": test_files,
         "code_files": code_files,
         "skipped_generated_files": skipped_generated_files,
-        "skipped_generated_dirs": sorted(skipped_generated_dirs),
+        "skipped_generated_dirs": sorted(skipped_generated_dirs)[:20],
+        "skipped_generated_dirs_total": len(skipped_generated_dirs),
+        "skipped_generated_dirs_truncated": len(skipped_generated_dirs) > 20,
         # v1.15.1：不在此预过滤 600KB，交由 scan_function_complexity 内部安全跳过读取并记入超限未覆盖计数；
         # 排除目录与 deepchecks 的 excluded_tops 保持一致
         "function_complexity": scan_function_complexity(

@@ -139,6 +139,8 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
                 "secret_finding_count": secret_count, "rc": rc_checks,
                 "skipped_generated_files": skipped_generated,
                 "skipped_generated_dirs": (checks_out.get("skipped_generated_dirs") or []) if isinstance(checks_out, dict) else [],
+                "skipped_generated_dirs_total": checks_out.get("skipped_generated_dirs_total", 0) if isinstance(checks_out, dict) else 0,
+                "skipped_generated_dirs_truncated": bool(checks_out.get("skipped_generated_dirs_truncated")) if isinstance(checks_out, dict) else False,
             },
             "delivery_index_found": bool(di.get("index_found")),
             "complexity_cues": cc.get("cues") or [],

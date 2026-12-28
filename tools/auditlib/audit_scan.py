@@ -18,7 +18,7 @@ from pathlib import Path
 from .core import (
     AuditError, CODE_EXTS, CONTENT_OUTPUT_EXTS, IGNORE_FILE_NAMES, MANIFEST_NAMES, OUTPUT_DIR_NAMES,
     TEXT_EXTS, _norm_rel_path, _target_for_slug, audit_dir, count_lines, find_secret_matches, home_dir,
-    generated_dir_key, is_generated_path, is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
+    generated_dir_key, is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
     redact_text, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
 )
 from .agentguard import summarize_coding_agent_surface
@@ -57,18 +57,18 @@ def cmd_scan(args) -> int:
         low = name.lower()
         depth = rel.count("/")
 
-        generated = is_generated_path(rel)
-        if generated:
+        generated_dir = generated_dir_key(rel)
+        if generated_dir is not None:
             skipped_generated_files += 1
-            skipped_generated_dirs.add(generated_dir_key(rel) or "")
-        if ext in TEXT_EXTS and info["size"] <= 1_000_000 and not generated:
+            skipped_generated_dirs.add(generated_dir)
+        if ext in TEXT_EXTS and info["size"] <= 1_000_000 and generated_dir is None:
             lines_total += count_lines(read_text(target / rel))
 
         if low in MANIFEST_NAMES or low.endswith(".csproj"):
             if len(manifests) < 30:
                 manifests.append(rel)
         is_entry = name in entry_names or low in {n.lower() for n in entry_names}
-        if not is_entry and not generated and ext in {".py", ".js", ".ts", ".mjs", ".cjs"} and info["size"] <= 100_000 and len(entries) < 30:
+        if not is_entry and generated_dir is None and ext in {".py", ".js", ".ts", ".mjs", ".cjs"} and info["size"] <= 100_000 and len(entries) < 30:
             head = read_text(target / rel, limit=20000)
             if "__name__ == " in head or "__main__" in head or "app.listen(" in head or "createServer(" in head:
                 is_entry = True
@@ -100,8 +100,10 @@ def cmd_scan(args) -> int:
         "total_bytes": total_bytes,
         "lines_total": lines_total,
         "skipped_generated_files": skipped_generated_files,
-        "skipped_generated_dirs": sorted(d for d in skipped_generated_dirs if d)[:20],
-        "skipped_generated_note": "生成物/归档/快照目录不参与 lines_total 行数统计与入口探测（仍计入 files_total 与 digest）；checks 的密钥匹配与 JSON 校验同样跳过这些目录",
+        "skipped_generated_dirs": sorted(skipped_generated_dirs)[:20],
+        "skipped_generated_dirs_total": len(skipped_generated_dirs),
+        "skipped_generated_dirs_truncated": len(skipped_generated_dirs) > 20,
+        "skipped_generated_note": "生成物/归档/快照目录不参与 lines_total 行数统计与基于内容的入口探测（文件名命中入口名的路径仍列入 entries；仍计入 files_total 与 digest）；checks 的密钥匹配、JSON 校验、test/code 计数与过度工程化候选同样跳过这些目录",
         "by_ext": dict(sorted(by_ext.items(), key=lambda kv: (-kv[1]["count"], kv[0]))[:30]),
         "top_dirs": top_dirs,
         "manifests": manifests,
