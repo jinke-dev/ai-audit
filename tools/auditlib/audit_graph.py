@@ -18,7 +18,7 @@ from pathlib import Path
 from .core import (
     AuditError, CODE_EXTS, CONTENT_OUTPUT_EXTS, IGNORE_FILE_NAMES, MANIFEST_NAMES, OUTPUT_DIR_NAMES,
     TEXT_EXTS, _norm_rel_path, _target_for_slug, audit_dir, count_lines, find_secret_matches, home_dir,
-    is_generated_path, is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
+    generated_dir_key, is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
     redact_text, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
 )
 from .agentguard import summarize_coding_agent_surface
@@ -245,9 +245,10 @@ def cmd_checks(args) -> int:
     skipped_generated_dirs = set()
     for p in iter_files(target):
         rel = p.relative_to(target).as_posix()
-        if is_generated_path(rel):
+        generated_dir = generated_dir_key(rel)
+        if generated_dir is not None:
             skipped_generated_files += 1
-            skipped_generated_dirs.add(rel.split("/", 1)[0] if "/" in rel else ".")
+            skipped_generated_dirs.add(generated_dir)
             continue
         ext = p.suffix.lower()
         name = p.name.lower()

@@ -72,12 +72,23 @@ IGNORE_FILE_NAMES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry
 SNAPSHOT_DIR_NAMES = {"archive", "archives", "backup", "backups", "snapshot", "snapshots"}
 
 
-def is_generated_path(rel: str) -> bool:
-    """rel 是否位于生成物/归档目录内：顶层目录名命中 OUTPUT_DIR_NAMES，或任一层目录名命中 SNAPSHOT_DIR_NAMES。"""
-    dirs = [p for p in rel.lower().split("/")[:-1] if p]
+def generated_dir_key(rel: str) -> str | None:
+    """若 rel 位于生成物/归档目录内，返回命中的目录前缀（顶层 OUTPUT_DIR_NAMES，或首个 SNAPSHOT_DIR_NAMES 目录段）；否则 None。"""
+    parts = rel.split("/")
+    dirs = [p.lower() for p in parts[:-1] if p]
     if not dirs:
-        return False
-    return dirs[0] in OUTPUT_DIR_NAMES or any(d in SNAPSHOT_DIR_NAMES for d in dirs)
+        return None
+    if dirs[0] in OUTPUT_DIR_NAMES:
+        return parts[0]
+    for i, d in enumerate(dirs):
+        if d in SNAPSHOT_DIR_NAMES:
+            return "/".join(parts[: i + 1])
+    return None
+
+
+def is_generated_path(rel: str) -> bool:
+    """rel 是否位于生成物/归档目录内（口径见 generated_dir_key）。"""
+    return generated_dir_key(rel) is not None
 
 
 def now_iso() -> str:
