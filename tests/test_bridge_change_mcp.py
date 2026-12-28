@@ -115,10 +115,32 @@ class BridgeAndPrecheckTests(unittest.TestCase):
         self.assertEqual(out["checks"]["json_invalid_count"], 1, "仅 src/broken.json 计入非法 JSON")
         self.assertEqual(out["checks"]["json_invalid_samples"][0]["path"], "src/broken.json")
         self.assertEqual(out["checks"]["skipped_generated_dirs"], ["out", "src/backup"], "嵌套快照目录应记录实际命中前缀")
+        self.assertEqual(out["checks"]["skipped_generated_dirs_total"], 2)
+        self.assertFalse(out["checks"]["skipped_generated_dirs_truncated"])
         scan = json.loads((self.home / "audits" / out["slug"] / "scan.json").read_text(encoding="utf-8"))
         self.assertGreaterEqual(scan["skipped_generated_files"], 3)
         self.assertEqual(scan["skipped_generated_dirs"], ["out", "src/backup"])
+        self.assertEqual(scan["skipped_generated_dirs_total"], 2)
+        self.assertFalse(scan["skipped_generated_dirs_truncated"])
         self.assertTrue(scan["skipped_generated_note"])
+
+    def test_precheck_generated_dirs_disclosure_caps_at_20_with_total(self):
+        proj = self.tmp / "many-snapshots"
+        (proj / "src").mkdir(parents=True)
+        (proj / "src" / "app.py").write_text("print(1)\n", encoding="utf-8")
+        for i in range(22):
+            d = proj / "src" / ("part%02d" % i) / "snapshots"
+            d.mkdir(parents=True)
+            (d / "s.json").write_text("{}", encoding="utf-8")
+
+        out = run_precheck(self.home, str(proj))
+        self.assertEqual(out["checks"]["skipped_generated_dirs_total"], 22)
+        self.assertTrue(out["checks"]["skipped_generated_dirs_truncated"])
+        self.assertEqual(len(out["checks"]["skipped_generated_dirs"]), 20)
+        scan = json.loads((self.home / "audits" / out["slug"] / "scan.json").read_text(encoding="utf-8"))
+        self.assertEqual(scan["skipped_generated_dirs_total"], 22)
+        self.assertTrue(scan["skipped_generated_dirs_truncated"])
+        self.assertEqual(len(scan["skipped_generated_dirs"]), 20)
 
     def test_bridge_build_argv_forces_home_only_when_missing(self):
         spec = importlib.util.spec_from_file_location("ai_bridge_mod", BRIDGE)
