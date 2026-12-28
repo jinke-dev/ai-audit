@@ -56,6 +56,7 @@
    - `sec-egress`：外部数据发往第三方模型/服务的外发边界与脱敏。
    - `doc-claims-executed`：`documented_commands` 验真/自检命令逐条实测；文档称可用实测失败即发现。
    - `eff-cost-recompute`：成本、积分、调用次数汇总与来源复算对账。
+- `failopen`（`deepchecks.failopen`，可选线索但必看）：非测试源码里 broad except 静默 `pass/return []/None/{}` 与“加分项/不挡出稿/fail-open”降级字样。审计员必须抽样反证：关键产出链路（取图、证据、外部接口）失败是否有硬闸/告警/缺口记录，还是静默降级成空产出仍能过发布；有证据就列 P0/P1，不得因为测试全绿或文档称“已工程化”跳过。
 3. **B 类抽样与业务边界冻结**：有交付索引（`runs/current.json`/`current.json`/`manifest.json` 等）时样本集须含至少一个索引主交付物（`primary_deliverables` 可查；跨目录用 `evalset --files`）。业务边界用 `acceptance --boundaries` 纳入 `frozen_hash`、`evalset --boundary 标签=路径` 配齐：漏配（`boundary_coverage.missing` 非空）判 incomplete，手改被 `evaluation_binding` 拒，边界样本非 pass 对应准则不能 L3。`evaluate`/`score`/`validate` 会从内容复算 `frozen_hash` 与 `samples_hash`（v2 覆盖 `boundaries`，已声明边界时拒 v1 降级哈希）并在 `scores.json` 强校 `boundary_coverage`。未声明边界的旧项目兼容，但报告须写明“未专门冻结业务边界样本”，不得把 L3 解读为边界已验收。
 4. **证据反稀释**：`rubric.gates.single_pass.max_evidence_reuse_for_L3` 默认 8。L3+ 项引用的 E2+ 证据若全部被超过 8 个检查项共用，判证据稀释、incomplete；须补项级 E2+/E3 证据或降级，不得一份测试通过撑几十项。
 5. **本轮闭环**：本轮已看到的事实（diff、生成物、文档数字、模块规模等）构成缺陷的，必须本轮升为 finding、落到对应检查项等级或扣分并写进报告第 2/10 节，不得“先记小问题等下轮”。
