@@ -74,8 +74,8 @@ SNAPSHOT_DIR_NAMES = {"archive", "archives", "backup", "backups", "snapshot", "s
 
 def generated_dir_key(rel: str) -> str | None:
     """若 rel 位于生成物/归档目录内，返回命中的目录前缀（顶层 OUTPUT_DIR_NAMES，或首个 SNAPSHOT_DIR_NAMES 目录段）；否则 None。
-    返回值是披露用标签：忽略空段（如 src//backup/x.json 归一化为 src/backup，/src/backup/x.json 归一化为 src/backup）。"""
-    parts = [p for p in rel.split("/") if p]
+    返回值是披露用标签：忽略空段与「.」段（如 src//backup/x.json→src/backup、/src/backup/x.json→src/backup、./out/x.json→out）。"""
+    parts = [p for p in rel.split("/") if p and p != "."]
     dirs = parts[:-1]
     if not dirs:
         return None
