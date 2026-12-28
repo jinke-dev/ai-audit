@@ -18,7 +18,7 @@ from pathlib import Path
 from .core import (
     AuditError, CODE_EXTS, CONTENT_OUTPUT_EXTS, IGNORE_FILE_NAMES, MANIFEST_NAMES, OUTPUT_DIR_NAMES,
     TEXT_EXTS, _norm_rel_path, _target_for_slug, audit_dir, count_lines, find_secret_matches, home_dir,
-    is_generated_path, is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
+    generated_dir_key, is_generated_path, is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
     redact_text, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
 )
 from .agentguard import summarize_coding_agent_surface
@@ -35,6 +35,8 @@ def cmd_scan(args) -> int:
     top_dirs: dict[str, int] = {}
     manifests, entries, tests, docs, ci, dockerfiles, secret_like = [], [], [], [], [], [], []
     lines_total = 0
+    skipped_generated_files = 0
+    skipped_generated_dirs: set[str] = set()
 
     entry_names = {
         "main.py", "app.py", "run.py", "cli.py", "index.js", "index.ts", "server.js",
@@ -56,6 +58,9 @@ def cmd_scan(args) -> int:
         depth = rel.count("/")
 
         generated = is_generated_path(rel)
+        if generated:
+            skipped_generated_files += 1
+            skipped_generated_dirs.add(generated_dir_key(rel) or "")
         if ext in TEXT_EXTS and info["size"] <= 1_000_000 and not generated:
             lines_total += count_lines(read_text(target / rel))
 
@@ -94,6 +99,9 @@ def cmd_scan(args) -> int:
         "files_total": len(rels),
         "total_bytes": total_bytes,
         "lines_total": lines_total,
+        "skipped_generated_files": skipped_generated_files,
+        "skipped_generated_dirs": sorted(d for d in skipped_generated_dirs if d)[:20],
+        "skipped_generated_note": "生成物/归档/快照目录不参与 lines_total 行数统计与入口探测（仍计入 files_total 与 digest）；checks 的密钥匹配与 JSON 校验同样跳过这些目录",
         "by_ext": dict(sorted(by_ext.items(), key=lambda kv: (-kv[1]["count"], kv[0]))[:30]),
         "top_dirs": top_dirs,
         "manifests": manifests,

@@ -53,7 +53,7 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
     slug = ensure_target_registered(home, target, slug_arg, "precheck")
 
     with interprocess_lock(home / "audits" / ".locks" / f"{slug}.precheck.lock"):
-        before_digest, _ = target_digest(target)
+        # 去掉扫描前的重复全量哈希：以 cmd_scan 的 digest 为基线，流程结束后再全量哈希一次比对（两次全量哈希）
         scan_info = quiet_call(cmd_scan, argparse.Namespace(home=str(home), target=str(target), slug=slug, digest_only=False))[1]
         quiet_call(cmd_flags, argparse.Namespace(home=str(home), slug=slug))
         quiet_call(cmd_graph, argparse.Namespace(home=str(home), slug=slug, target=str(target)))
@@ -67,7 +67,7 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
         dc = load_json(adir / "deepchecks.json") if (adir / "deepchecks.json").exists() else {}
 
         after_digest, _ = target_digest(target)
-        unchanged = before_digest == after_digest and scan.get("digest") == after_digest
+        unchanged = bool(scan.get("digest")) and scan.get("digest") == after_digest
 
         mods = dc.get("modules") or {}
         cc = (dc.get("complexity_cost") or {})
