@@ -103,7 +103,7 @@ def cmd_scan(args) -> int:
         "skipped_generated_dirs": sorted(skipped_generated_dirs)[:20],
         "skipped_generated_dirs_total": len(skipped_generated_dirs),
         "skipped_generated_dirs_truncated": len(skipped_generated_dirs) > 20,
-        "skipped_generated_note": "生成物/归档/快照目录不参与 lines_total 行数统计与基于内容的入口探测（文件名命中入口名的路径仍列入 entries；仍计入 files_total 与 digest）；checks 的密钥匹配、JSON 校验、test/code 计数与过度工程化候选同样跳过这些目录",
+        "skipped_generated_note": "生成物/归档/快照目录不参与 lines_total 行数统计与基于内容的入口探测（文件名命中入口名的路径仍列入 entries；仍计入 files_total 与 digest）；checks 的密钥匹配、JSON 校验、test/code 计数与过度工程化候选（含 function_complexity）同样跳过这些目录",
         "by_ext": dict(sorted(by_ext.items(), key=lambda kv: (-kv[1]["count"], kv[0]))[:30]),
         "top_dirs": top_dirs,
         "manifests": manifests,

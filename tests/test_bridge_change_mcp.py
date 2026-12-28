@@ -123,6 +123,7 @@ class BridgeAndPrecheckTests(unittest.TestCase):
         self.assertEqual(scan["skipped_generated_dirs_total"], 2)
         self.assertFalse(scan["skipped_generated_dirs_truncated"])
         self.assertTrue(scan["skipped_generated_note"])
+        self.assertIn("function_complexity", scan["skipped_generated_note"])
 
     def test_precheck_generated_dirs_disclosure_caps_at_20_with_total(self):
         proj = self.tmp / "many-snapshots"
@@ -141,6 +142,19 @@ class BridgeAndPrecheckTests(unittest.TestCase):
         self.assertEqual(scan["skipped_generated_dirs_total"], 22)
         self.assertTrue(scan["skipped_generated_dirs_truncated"])
         self.assertEqual(len(scan["skipped_generated_dirs"]), 20)
+        skip_cue = next(c for c in out["cues"] if "已跳过内容级扫描" in c)
+        self.assertIn("test/code 计数", skip_cue)
+        self.assertIn("过度工程化候选", skip_cue)
+        self.assertIn("跳过目录 22 个，已截断", skip_cue)
+
+    def test_generated_dir_key_normalizes_empty_segments(self):
+        from auditlib.core import generated_dir_key
+        self.assertEqual(generated_dir_key("src//backup/x.json"), "src/backup")
+        self.assertEqual(generated_dir_key("/src/backup/x.json"), "src/backup")
+        self.assertEqual(generated_dir_key("out//x.json"), "out")
+        self.assertEqual(generated_dir_key("/out/x.json"), "out")
+        self.assertIsNone(generated_dir_key("out.txt"))
+        self.assertIsNone(generated_dir_key(""))
 
     def test_bridge_build_argv_forces_home_only_when_missing(self):
         spec = importlib.util.spec_from_file_location("ai_bridge_mod", BRIDGE)
