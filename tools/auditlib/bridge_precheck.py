@@ -91,7 +91,12 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
             cues.append(f"{len(json_invalid)} 个 JSON 文件解析失败")
         skipped_generated = checks_out.get("skipped_generated_files", 0) if isinstance(checks_out, dict) else 0
         if skipped_generated:
-            cues.append(f"生成物/归档/快照目录已跳过内容级扫描 {skipped_generated} 个文件（不参与密钥匹配/JSON 校验/行数统计）")
+            gen_dir_total = checks_out.get("skipped_generated_dirs_total", 0) if isinstance(checks_out, dict) else 0
+            gen_dir_cut = "，已截断" if isinstance(checks_out, dict) and checks_out.get("skipped_generated_dirs_truncated") else ""
+            cues.append(
+                f"生成物/归档/快照目录已跳过内容级扫描 {skipped_generated} 个文件（不参与密钥匹配、JSON 校验、行数统计与基于内容的入口探测，"
+                f"也不计入 test/code 计数与过度工程化候选；跳过目录 {gen_dir_total} 个{gen_dir_cut}，清单最多列 20 条）"
+            )
         if not ((scan.get("tests") or {}).get("count")):
             cues.append("未识别到测试文件（test 目录或 test_*.py）")
         if doc_cmds:
