@@ -145,6 +145,7 @@ class BridgeAndPrecheckTests(unittest.TestCase):
         skip_cue = next(c for c in out["cues"] if "已跳过内容级扫描" in c)
         self.assertIn("test/code 计数", skip_cue)
         self.assertIn("过度工程化候选", skip_cue)
+        self.assertIn("entries", skip_cue)
         self.assertIn("跳过目录 22 个，已截断", skip_cue)
 
     def test_generated_dir_key_normalizes_empty_segments(self):
@@ -153,6 +154,9 @@ class BridgeAndPrecheckTests(unittest.TestCase):
         self.assertEqual(generated_dir_key("/src/backup/x.json"), "src/backup")
         self.assertEqual(generated_dir_key("out//x.json"), "out")
         self.assertEqual(generated_dir_key("/out/x.json"), "out")
+        self.assertEqual(generated_dir_key("./out/x.json"), "out")
+        self.assertEqual(generated_dir_key("out/./x.json"), "out")
+        self.assertEqual(generated_dir_key("./src/backup/x.json"), "src/backup")
         self.assertIsNone(generated_dir_key("out.txt"))
         self.assertIsNone(generated_dir_key(""))
 
