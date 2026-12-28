@@ -16,7 +16,7 @@ from .change_review_core import compact_review_summary, cr_dir, load_review, res
 from .change_adjudicate import adjudicate_change_review
 
 SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
-REPO_URL = "https://github.com/a2872666297-collab/ai-audit"
+REPO_URL = "https://github.com/jinke-dev/ai-audit"
 DOC_URL = REPO_URL + "/blob/main/" + quote("docs/SARIF与GitHubAction.md")
 DEFAULT_ANCHOR_URI = "README.md"
 

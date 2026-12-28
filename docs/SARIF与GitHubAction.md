@@ -81,9 +81,9 @@ SARIF 2.1.0 规范允许整次评审级的 result 没有 `locations`，但 GitHu
 - 非法输入路径本身绝不当作 `artifactLocation`（只在消息里保留），避免把攻击者字符串当定位。
 
 因此 GitHub 上显示的锚点只表示“该评审级发现属于这次改动”，不声称问题就在第 1 行。
-本次公开自测（[run 51810788223](https://github.com/a2872666297-collab/ai-audit/actions/runs/51810788223)）
+本次公开自测（[run 51810788223](https://github.com/jinke-dev/ai-audit/actions/runs/51810788223)）
 的 `upload-sarif: true` 已接受分析：analysis `results_count=1` / `rules_count=1`、`error=""`，
-对应一条公开的 [Code Scanning alert #1](https://github.com/a2872666297-collab/ai-audit/security/code-scanning/1)
+对应一条公开的 [Code Scanning alert #1](https://github.com/jinke-dev/ai-audit/security/code-scanning/1)
 （由“故意不跑测试”的自测 diff 产生的 `AIAUD009`；用于证明上传链路，不是当前代码真有该漏洞）。
 
 ## GitHub Action 用法
@@ -112,7 +112,7 @@ permissions:
     python-version: "3.12"
 - name: Fetch PR base
   run: git fetch origin "${{ github.base_ref }}" --depth=1
-- uses: a2872666297-collab/ai-audit@main   # 建议固定到发布 tag 或 commit SHA
+- uses: jinke-dev/ai-audit@main   # 建议固定到发布 tag 或 commit SHA
   with:
     base: origin/${{ github.base_ref }}
     slug: ai-audit-pr-${{ github.event.pull_request.number }}
@@ -148,12 +148,12 @@ permissions:
   `warning`，`change-gate` 给出 `verify_passed: false`、`status: FAIL`、`verdict: reject`、
   退出码 1；GitHub 的 `mergeStateStatus` 为 `BLOCKED`。该 PR 随后带说明关闭、分支删除，未合并。
   这两组旧 PR 记录不随公开库迁移；当前公开库保留同一 `change-gate` 工作流与分支保护，
-  可直接核验（当前 main 四矩阵 CI：[run 51807893182](https://github.com/a2872666297-collab/ai-audit/actions/runs/51807893182)）。
+  可直接核验（当前 main 四矩阵 CI：[run 51807893182](https://github.com/jinke-dev/ai-audit/actions/runs/51807893182)）。
 - **`main` 分支保护（GitHub 实际配置）**：必须走 PR（`required_pull_request_reviews`，0 个强制
   approve 但禁止直推）；`strict=true` 且必需检查为 `change-gate`、`test (ubuntu-latest, 3.12)`、
   `test (ubuntu-latest, 3.14)`、`test (windows-latest, 3.12)`、`test (windows-latest, 3.14)`；
   `enforce_admins=true`；禁止 force push / 删除分支；要求 linear history。GET
-  `repos/a2872666297-collab/ai-audit/branches/main/protection` 的响应可核对。
+  `repos/jinke-dev/ai-audit/branches/main/protection` 的响应可核对。
 
 这保护的是**本仓库**主分支上的 CI 裁决；消费方仓库必须给自己的分支设同等保护才会得到同样
 效果。GitHub 要求在 PR/分支上产生可定位的 Code Scanning 告警时，其 `physicalLocation` 也不可省。

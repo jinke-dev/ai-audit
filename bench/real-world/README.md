@@ -30,7 +30,7 @@
 ### 方式 A：有 `uv`（推荐，不污染全局 Python、不生成 lock 文件）
 
 ```bash
-git clone https://github.com/a2872666297-collab/ai-audit.git
+git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 # 本机 PATH 已同时有 go 和 node：
 uv run --no-project --with pytest python bench/real-world/run_real_world_bench.py --strict
@@ -72,4 +72,4 @@ python -m venv .rw-bench-venv
 
 ## GitHub 官方 runner 公开运行（2026-12-25）
 
-[`.github/workflows/benchmark.yml`](../../.github/workflows/benchmark.yml) 在 release / 每月定时 / 手动触发时用 GitHub 官方 `ubuntu-latest` 实跑这 12 个案例，公开 Step Summary 与原始 JSON artifact。已成功运行：[run 51810783532](https://github.com/a2872666297-collab/ai-audit/actions/runs/51810783532)（commit `3f9715f`；Python 3.12.16、Go 1.27.5、Node v24.24.0）：**12/12、0 环境排除、好改动放行 6/6、坏改动抓出 6/6、与独立 ground truth 一致 12/12**。首次运行时 Node 24 默认 reporter 变化导致独立 TAP ground truth 解析漏计 3 例（被诚实记为 excluded、strict 失败）；已将 3 条 Node 案例命令显式加 `--test-reporter=tap` 并加回归断言后重跑成功。公开运行只代表确定性门禁层，不证明 LLM 语义评审或人工金标准。
+[`.github/workflows/benchmark.yml`](../../.github/workflows/benchmark.yml) 在 release / 每月定时 / 手动触发时用 GitHub 官方 `ubuntu-latest` 实跑这 12 个案例，公开 Step Summary 与原始 JSON artifact。已成功运行：[run 51810783532](https://github.com/jinke-dev/ai-audit/actions/runs/51810783532)（commit `3f9715f`；Python 3.12.16、Go 1.27.5、Node v24.24.0）：**12/12、0 环境排除、好改动放行 6/6、坏改动抓出 6/6、与独立 ground truth 一致 12/12**。首次运行时 Node 24 默认 reporter 变化导致独立 TAP ground truth 解析漏计 3 例（被诚实记为 excluded、strict 失败）；已将 3 条 Node 案例命令显式加 `--test-reporter=tap` 并加回归断言后重跑成功。公开运行只代表确定性门禁层，不证明 LLM 语义评审或人工金标准。

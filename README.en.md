@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/a2872666297-collab/ai-audit/actions/workflows/ci.yml"><img src="https://github.com/a2872666297-collab/ai-audit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/a2872666297-collab/ai-audit/releases/latest"><img src="https://img.shields.io/github/v/release/a2872666297-collab/ai-audit?label=release" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/a2872666297-collab/ai-audit" alt="MIT License"></a>
+  <a href="https://github.com/jinke-dev/ai-audit/actions/workflows/ci.yml"><img src="https://github.com/jinke-dev/ai-audit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/jinke-dev/ai-audit/releases/latest"><img src="https://img.shields.io/github/v/release/jinke-dev/ai-audit?label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jinke-dev/ai-audit" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/interface-Skill%20%C2%B7%20CLI%20%C2%B7%20MCP-6366f1" alt="Skill · CLI · MCP">
 </p>
@@ -33,7 +33,7 @@ Engineering audit, minimal change, sandboxed verification and controlled self-im
 | **Evidence** | E0 documentation → E1 code/config → E2 repeatable checks → E3 real deliverables → E4 sustained production outcomes; “unknown” is written as unknown |
 | **Loops** | audit → minimal change → verify; on-demand teaching; research → controlled self-improvement; private project → safe open-source |
 | **Runtime** | Python 3.12+; the deterministic core uses only the standard library |
-| **Version** | `v1.18.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/a2872666297-collab/ai-audit/releases/latest) |
+| **Version** | `v1.18.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 full test matrix + read-only open-source self-check |
 
 ## Why not another AI code review?
@@ -81,7 +81,7 @@ Full process, scoring rules, independent review and limits: [`docs/案例-真实
 ## Quick start (60 seconds)
 
 ```bash
-git clone https://github.com/a2872666297-collab/ai-audit.git
+git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
 python tools/auditkit.py integrate install    # install the shared Skill/CLI; does not silently edit harness configs

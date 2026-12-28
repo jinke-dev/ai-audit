@@ -5,7 +5,7 @@
 ## 开发环境
 
 ```bash
-git clone https://github.com/a2872666297-collab/ai-audit.git
+git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 python -m pip install pytest pytest-xdist
 python -m pytest -q
