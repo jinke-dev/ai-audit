@@ -99,6 +99,21 @@ class BridgeAndPrecheckTests(unittest.TestCase):
         self.assertIn(out1["slug"], reg["slugs"])
         self.assertIn(out2["slug"], reg["slugs"])
 
+    def test_precheck_skips_generated_artifact_dirs_in_checks(self):
+        proj = self.tmp / "artifact-proj"
+        (proj / "src").mkdir(parents=True)
+        (proj / "out" / "backup" / "snapshots").mkdir(parents=True)
+        (proj / "src" / "app.py").write_text("import os\n", encoding="utf-8")
+        (proj / "src" / "broken.json").write_text("{bad", encoding="utf-8")
+        (proj / "out" / "report.json").write_text("{bad", encoding="utf-8")
+        (proj / "out" / "backup" / "snapshots" / "copy.json").write_text("{bad", encoding="utf-8")
+
+        out = run_precheck(self.home, str(proj))
+        self.assertGreaterEqual(out["checks"]["skipped_generated_files"], 2)
+        self.assertEqual(out["checks"]["json_invalid_count"], 1, "仅 src/broken.json 计入非法 JSON")
+        self.assertEqual(out["checks"]["json_invalid_samples"][0]["path"], "src/broken.json")
+        self.assertEqual(out["checks"]["skipped_generated_dirs"], ["out"])
+
     def test_bridge_build_argv_forces_home_only_when_missing(self):
         spec = importlib.util.spec_from_file_location("ai_bridge_mod", BRIDGE)
         mod = importlib.util.module_from_spec(spec)

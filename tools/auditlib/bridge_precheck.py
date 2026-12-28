@@ -89,6 +89,9 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
             cues.append(f"静态扫描命中 {secret_count} 处疑似密钥模式（仅预览已脱敏，需人工确认是否假密钥/夹具）")
         if json_invalid:
             cues.append(f"{len(json_invalid)} 个 JSON 文件解析失败")
+        skipped_generated = checks_out.get("skipped_generated_files", 0) if isinstance(checks_out, dict) else 0
+        if skipped_generated:
+            cues.append(f"生成物/归档/快照目录已跳过内容级扫描 {skipped_generated} 个文件（不参与密钥匹配/JSON 校验/行数统计）")
         if not ((scan.get("tests") or {}).get("count")):
             cues.append("未识别到测试文件（test 目录或 test_*.py）")
         if doc_cmds:
@@ -134,6 +137,8 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
                 "json_checked": checks_out.get("json_checked") if isinstance(checks_out, dict) else None,
                 "json_invalid_count": len(json_invalid), "json_invalid_samples": json_invalid[:5],
                 "secret_finding_count": secret_count, "rc": rc_checks,
+                "skipped_generated_files": skipped_generated,
+                "skipped_generated_dirs": (checks_out.get("skipped_generated_dirs") or []) if isinstance(checks_out, dict) else [],
             },
             "delivery_index_found": bool(di.get("index_found")),
             "complexity_cues": cc.get("cues") or [],

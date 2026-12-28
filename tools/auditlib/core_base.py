@@ -67,6 +67,18 @@ OUTPUT_DIR_NAMES = {
 
 IGNORE_FILE_NAMES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock"}
 
+# 归档/快照目录名（小写，任意层级匹配）：与顶层 OUTPUT_DIR_NAMES 一起构成“生成物/归档目录”。
+# 预检的重内容扫描（密钥匹配、JSON 校验、行数统计）跳过它们，避免大型生成物快照把秒级预检拖成分钟级。
+SNAPSHOT_DIR_NAMES = {"archive", "archives", "backup", "backups", "snapshot", "snapshots"}
+
+
+def is_generated_path(rel: str) -> bool:
+    """rel 是否位于生成物/归档目录内：顶层目录名命中 OUTPUT_DIR_NAMES，或任一层目录名命中 SNAPSHOT_DIR_NAMES。"""
+    dirs = [p for p in rel.lower().split("/")[:-1] if p]
+    if not dirs:
+        return False
+    return dirs[0] in OUTPUT_DIR_NAMES or any(d in SNAPSHOT_DIR_NAMES for d in dirs)
+
 
 def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
