@@ -33,7 +33,7 @@
 | **证据** | E0 文档声明 → E1 代码/配置 → E2 可重复测试/静态检查 → E3 真实产出 → E4 持续业务效果；没证据写未验证 |
 | **主闭环** | 审计 → 最小改造 → 验证；按需教学；调研 → 受控自我迭代；私有项目 → 安全开源 |
 | **运行环境** | Python 3.12+；核心确定性工具仅用标准库 |
-| **当前版本** | `v1.18.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **当前版本** | `v1.19.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 四矩阵全量测试 + 开源发布只读自检 |
 
 ## 为什么不是“又一个 AI code review”？
@@ -154,7 +154,7 @@ flowchart TB
 - **证据不伪造**：E0 文档声明最高只到 L1，E1 代码/配置最高 L2，E2 可重复测试/静态检查与 E3 真实产物最高 L3，E4 持续业务效果才可到 L4；没证据写未验证，覆盖不足不冒充完整审计。
 - **独立复核与反手改**：findings 关单必须非作者复核；B 类产出等级/证据由 `evaluate` 原始结果复算并绑定，手改会被拒绝；独立性分档如实披露。
 - **确定性改动门禁**：`review-change` 在临时 before/after 副本里用真基线跑测试，按路径/密钥/测试削弱/回归/架构冲击给出 PASS / FAIL / BLOCKED；`adjudicate` 不接收调用方 verdict，未验证或命令没跑出测试时 fail-closed。
-- **公开可核验**：CI 在 Ubuntu/Windows × Python 3.12/3.14 四矩阵运行全量测试（当前 main：381 项通过、1 项跳过；共收集 382 项；v1.18.0 同）；12 个真实开源改动基准、公开运行记录与未完成项见 [`CHANGELOG.md`](CHANGELOG.md)、[`bench/real-world/README.md`](bench/real-world/README.md)、[`docs/外部评审与回应.md`](docs/外部评审与回应.md)。
+- **公开可核验**：CI 在 Ubuntu/Windows × Python 3.12/3.14 四矩阵运行全量测试（含 e2e 与 Go 沙盒用例；v1.19.0 本地实测非 e2e **422 项通过、1 项跳过**，本机无 Go 工具链跳过真实 Go 沙盒用例、非 e2e 共收集 423 项，另有 2 项 intake e2e 沙盒测试在干净基线副本实测通过）；12 个真实开源改动基准、公开运行记录与未完成项见 [`CHANGELOG.md`](CHANGELOG.md)、[`bench/real-world/README.md`](bench/real-world/README.md)、[`docs/外部评审与回应.md`](docs/外部评审与回应.md)。
 - **可选外部补强**：`review-change external-review` 只导入用户自己跑的 OpenCodeReview JSON 当候选线索；`hotspots` 借公开热点方法给只读排查顺序；`sonar` 把用户自己跑的 SonarQube 结果汇总成只读体检灯。三者都不改评分/门禁，边界见 [`docs/竞品吸收-首版.md`](docs/竞品吸收-首版.md)。
 
 ## 明确不做什么

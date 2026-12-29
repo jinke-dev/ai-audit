@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""桥接三件套（precheck / review-change / integrate）的 argparse 装配，避免 cli.py 超过 400 行。"""
+"""扩展子命令的 argparse 装配（precheck / review-change / integrate / housekeeping / selfgap），避免 cli.py 超过 400 行。"""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from .bridge_review_cmd import cmd_review_change
 from .bridge_integrate import cmd_integrate
 from .change_external import cmd_external_review
 from .housekeeping import cmd_housekeeping
+from .selfgap_parser import add_selfgap_parser
 
 
 def add_bridge_parsers(sub) -> None:
@@ -92,3 +93,6 @@ def add_bridge_parsers(sub) -> None:
     hk = sub.add_parser("housekeeping", help="列出/归档 audits/ 下明显测试压测遗留目录（默认只读演练，不碰 registry 登记 slug）")
     hk.add_argument("--apply", action="store_true", help="把候选目录移动到 audits/_trash/trash-<时间戳>/ 并写 manifest（可手动移回还原）")
     hk.set_defaults(func=cmd_housekeeping)
+
+    # 自身缺口闭环（selfgap）：跨工作区调用 ai-audit 时同样可用；装配放在这里以保持 cli.py ≤400 行
+    add_selfgap_parser(sub)

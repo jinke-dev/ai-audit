@@ -1,6 +1,6 @@
 # AGENTS.md — 执行规程
 
-本文件是 ai-audit 的核心执行规范。产品有四条主闭环：① 用证据做工程化审计、最小必要改造与验证（够用、可维护、**不过度工程化**，尤其是非工程化或 AI 生成的项目）；② 在过程中按需教学让使用者真正学懂；③ 经联网调研→候选→沙盒→独立复核→受控合并保持知识先进；④ 帮私有项目脱敏、整理并安全开源。**这不是 AI 安全审计/渗透测试/合规认证**；证据、改动门禁与反作弊是底座。本文件只写角色、硬边界与门禁契约；CLI 参数细则见 `docs/命令参考.md`，专项步骤见 `docs/专项规程.md`（S0–S5），设计依据见 `docs/架构设计报告.md`。
+本文件是 ai-audit 的核心执行规范。产品有四条主闭环：① 用证据做工程化审计、最小必要改造与验证（够用、可维护、**不过度工程化**，尤其是非工程化或 AI 生成的项目）；② 在过程中按需教学让使用者真正学懂；③ 经联网调研→候选→沙盒→独立复核→受控合并保持知识先进；④ 帮私有项目脱敏、整理并安全开源。**这不是 AI 安全审计/渗透测试/合规认证**；证据、改动门禁与反作弊是底座。本文件只写角色、硬边界与门禁契约；CLI 参数细则见 `docs/命令参考.md`，专项步骤见 `docs/专项规程.md`（S0–S6），设计依据见 `docs/架构设计报告.md`。
 
 ## 1. 角色与范围
 
@@ -76,6 +76,12 @@
 
 完整五步见 `docs/专项规程.md` S0。触发条件：`scan.json.coding_agent_surface.applicable` 为 true 或用户明确询问；不触发时报告附录写“不适用（不证明项目未用编码 Agent）”。先跑 `agentchecks` 写 `agentchecks.json`（v1.17 起含 MCP 配置与 Skill 脚本引用线索）：`cues` 只是线索不计分、不改 complete，须逐条反证过 §7 五问，不能证明是真实问题写 KEEP/DEFER/维持现状，不把厂商配置当通用标准。AUDIT 不改被审 Agent 配置/钩子/CI；实跑命令遵守 S2 审批纪律。报告第 18 项后加附录“编码 Agent 护栏专项（可选，不计入评分）”，证据入 `evidence.jsonl`，P0/P1 仍引主 rubric 适用项。
 
+### 3.8 自身缺口与受控自我进化（selfgap，按需，不计分、不改门禁）
+
+审计/改造任何项目（含被 Skill/CLI 跨工作区调用）时发现**本系统自身**的功能缺失、审计盲区、误报/漏报、流程或文档缺口：`auditkit selfgap scan --slug <slug>` 取确定性线索（只读本仓库档案、不访问被审项目；线索不是结论，须逐条反证）→ 确认成立的用 `selfgap note --entry <file>` 记录（证据须为本仓库内真实存在的相对定位；必须答五问；`gate_impact` 只允许 none/tighten；含密钥或绝对路径直接拒绝且不落盘）→ 非作者独立复核 `selfgap review`（同上下文自审不能 pass）→ `selfgap promote` 只产受控任务单 → 用户明确授权后按 §11 实施并用 `review-change` 评审 → `selfgap resolve --cr-id` 凭**本仓库自身**的改动评审关单。
+
+硬边界：selfgap **不修改** tools/、rubric/、AGENTS.md、docs/ 与任何被审项目文件，也不构成任何授权；自我进化不得放宽既有门禁、证据要求、独立复核或测试覆盖；报告第 17 节列出本轮记录的自身缺口 ID（无则写「本轮未记录自身缺口」）。
+
 ## 4. 证据、五态与评级
 
 - 证据写 `audits/<slug>/evidence.jsonl`，每项至少含 `id, claim, kind, locator, excerpt, tier, status, confidence, collector, created_at`。
@@ -145,13 +151,14 @@
 
 ## 13. 专项能力规程索引与核心硬约束（V2–V4 / intake / 跨环境）
 
-完整步骤与参数见 **`docs/专项规程.md`**（S1–S5）与 **`docs/命令参考.md`**；跨专项硬约束：
+完整步骤与参数见 **`docs/专项规程.md`**（S1–S6）与 **`docs/命令参考.md`**；跨专项硬约束：
 
 - **V2 验收与评测（S1）**：先 `acceptance` 再 `checklist`；`evaluate --apply` 汇总，L3 须完整覆盖全部冻结样本（partial/fail/unknown 或未提供新鲜结论最高 L2）；`score`+`validate` 后 `round --save`；多评分用 `consistency` 查漂移。
 - **V3 授权实施（S2）**：`authorize` + `baseline`/`backup`（默认排敏感文件并扫密钥）+ `plan` + `apply-check`（仅豁免 `adir`、显式 `--exclude` 与授权内 `runtime_excludes` 声明项，不按 `.gitignore` 豁免写入范围，豁免项入 `ignored_paths`；非法 `expires_at` 与过期同拒）；`verify` 须真基线 before/after。`rollback` 默认演练，`--confirm` 仍逐路径核对授权与备份 sha256，无有效授权拒绝破坏性回滚（除非用户明确原话授权全量并加 `--authorize-full-restore --authorized-by`）。
 - **V4 教学与增量（S3）**：教学按需（§8）；`library` 经验复用先脱敏不带私有信息；增量 `incremental` 过期项回 `not_checked` 重取证。
 - **intake（S4）**：外部资料不得自动改规则，必须走 `candidate → 沙盒 → 非作者复核 → merge`（任一不过 `rejected`；终态 `merged → rolled_back`），合并后 `validate` 不过自动恢复备份；`patrol` 只产候选不自动合并。沙盒命令未同意用 `--print-commands`，已同意用 `--approve <确认人>`。
 - **跨环境与改动评审（S5）**：用 `tools/ai_bridge.py`（或 `ai-audit`），档案只写本仓库 `audits/`，目标只读；`verify` 必须真基线 `after = before + 补丁`。MCP stdout 只写协议 JSON、通知不回包，长任务用 `start_change_verify`+`poll_job`；`print-mcp-config` 不擅自改 harness 配置。
+- **自身缺口（S6）**：见 §3.8；关单只认本仓库 diff 沙盒全绿评审（proposal 不可关单、同一 cr_id 不复用）；落盘自由文本与输出全过密钥扫描。
 - **外部线索**：`external-review` 只导入用户自跑 OpenCodeReview JSON，作 `verified=false`/`advisory_only=true`/`gate_effect=none` 候选，代码/测试证实才进 `assessment.findings`，不覆盖 `rule_verdict`/`final`。`hotspots`/`sonar` 亦只是只读线索、不计分不进门禁（sonar 未看全给 gray、退出码恒 0、token 只走环境变量，详见 `docs/竞品吸收-首版.md`）。
 
 ## 14. 历史版本细则（v0.3 / v0.4 / v0.5，已移至 docs）

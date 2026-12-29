@@ -28,6 +28,31 @@ def _ignore(d, names):
     return [n for n in names if n in _SANDBOX_IGNORE or n.endswith((".pyc", ".pyo"))]
 
 
+def _sandbox_copy_ignore(repo_root: Path):
+    """在 _ignore 基础上，额外只忽略「仓库根相对路径」的运行态目录：
+
+    - 根级 audits/ 与 learning/selfgaps/ 是本机历史运行档案（可达数 GB），沙盒内测试与 bench
+      均不依赖它们（测试在临时 home 自建 audits 夹具，bench 写 bench_work/.bench-home/audits）；
+    - 绝不能把裸目录名 "audits" 放进 _SANDBOX_IGNORE（_ignore 按名字全局匹配会误删
+      bench_work/.bench-home/audits 校准基线）；必须按父目录路径精确匹配。
+    """
+    root = Path(repo_root).resolve()
+    parent_to_names = {
+        root: {"audits"},
+        root / "learning": {"selfgaps"},
+    }
+
+    def _ignore_fn(directory, names):
+        skipped = set(_ignore(directory, names))
+        extra = parent_to_names.get(Path(directory).resolve(), set())
+        for n in names:
+            if n in extra:
+                skipped.add(n)
+        return [n for n in names if n in skipped]
+
+    return _ignore_fn
+
+
 def _sha_or_none(p: Path) -> str | None:
     return sha256_file(p) if p.is_file() else None
 
@@ -108,7 +133,7 @@ def _bench_summary(work: Path) -> dict:
 
 
 def _copy_sandbox_tree(home: Path, work: Path) -> dict:
-    shutil.copytree(TOOL_HOME, work, ignore=_ignore)
+    shutil.copytree(TOOL_HOME, work, ignore=_sandbox_copy_ignore(TOOL_HOME))
     overlaid = []
     # 叠加目标 --home 的状态文件（测试或自定义 --home 时确保测的是即将合并的基线）
     for rel in (*_TRACKED_FILES, "rubric/acceptance.v1.json", "config.json"):
