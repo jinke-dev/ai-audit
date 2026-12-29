@@ -33,9 +33,12 @@ _RULES = [
     ("AIAUD010", "rule-verdict-fail", "规则层裁决 FAIL（详细硬门禁见消息）"),
     ("AIAUD011", "verify-warning", "沙盒验证非阻断提示（耗时/基线说明等）"),
     ("AIAUD012", "arch-growth-clue", "新增超大模块线索（非硬阻断）"),
+    ("AIAUD013", "diff-gate-tampering", "改动测试/CI/linter 闸门配置或新增全局/无规则 lint 屏蔽"),
+    ("AIAUD014", "sandbox-tdd-not-red", "新增/修改测试在未改旧代码基线上已通过（TDD 红灯校验未通过）"),
+    ("AIAUD015", "diff-linter-suppression-clue", "新增定向内联 lint/类型检查屏蔽线索（非阻断）"),
 ]
-_LEVELS = {r[0]: "error" for r in _RULES if r[0] < "AIAUD011"}
-_LEVELS.update({"AIAUD011": "note", "AIAUD012": "note"})
+_NOTE_RULES = {"AIAUD011", "AIAUD012", "AIAUD015"}
+_LEVELS = {r[0]: ("note" if r[0] in _NOTE_RULES else "error") for r in _RULES}
 
 
 def _rule_defs() -> list[dict]:
@@ -154,8 +157,20 @@ def build_sarif(rec: dict, anchor_uri: str | None = None) -> dict:
     for w in tt.get("weakened_test_files") or []:
         if not isinstance(w, dict):
             continue
-        out.append(_res("AIAUD004", f"测试文件净减少测试定义/断言（{w.get('kind')}）: {w.get('path')}",
+        out.append(_res("AIAUD004", f"测试文件削弱/跳过（{w.get('kind')}）: {w.get('path')}",
                         _safe_rel_uri(w.get("path"))))
+    gt = hc.get("gate_tampering") or {}
+    for rel in gt.get("gate_config_files") or []:
+        out.append(_res("AIAUD013", f"补丁修改了 CI/linter/测试闸门配置: {rel}", _safe_rel_uri(rel)))
+    for b in gt.get("blanket_linter_disables") or []:
+        if not isinstance(b, dict):
+            continue
+        ln = (b.get("lines") or [None])[0]
+        out.append(_res("AIAUD013", f"非测试源码新增全局/无规则 lint 屏蔽: {b.get('path')}",
+                        _safe_rel_uri(b.get("path")), ln if isinstance(ln, int) else None))
+    tdd = v.get("tdd_check") or {}
+    if tdd.get("requested") and tdd.get("applicable") and tdd.get("passed") is False:
+        out.append(_res("AIAUD014", tdd.get("error") or "补丁新增/修改的测试在未改旧代码基线上已通过，TDD 红灯校验未通过"))
     for tid in v.get("regressions") or []:
         out.append(_res("AIAUD005", f"沙盒新增失败测试: {tid}", logical=str(tid)))
     for pkg in v.get("package_regressions") or []:
@@ -178,6 +193,12 @@ def build_sarif(rec: dict, anchor_uri: str | None = None) -> dict:
         out.append(_res("AIAUD011", str(w)))
     for clue in v.get("arch_new_issues") or []:
         out.append(_res("AIAUD012", str(clue)))
+    for ts in gt.get("targeted_suppressions") or []:
+        if not isinstance(ts, dict):
+            continue
+        ln = (ts.get("lines") or [None])[0]
+        out.append(_res("AIAUD015", f"非测试源码新增定向 inline lint/类型屏蔽（非阻断线索）: {ts.get('path')}",
+                        _safe_rel_uri(ts.get("path")), ln if isinstance(ln, int) else None))
     for result in out:
         _attach_anchor(result, anchor)
 

@@ -54,7 +54,8 @@ def atomic_write_json(path: Path, obj) -> None:
 
 def start_verify_job(home: Path, cr_id: str, command: str, approved_by: str,
                      slug: str | None = None, timeout: int = 180,
-                     baseline_dir: str | None = None, baseline_ref: str | None = None) -> dict:
+                     baseline_dir: str | None = None, baseline_ref: str | None = None,
+                     check_new_tests_fail: bool = False) -> dict:
     if not str(command or "").strip():
         raise AuditError("后台沙盒验证必须提供 command")
     if not str(approved_by or "").strip():
@@ -73,6 +74,7 @@ def start_verify_job(home: Path, cr_id: str, command: str, approved_by: str,
         "command_sha256": hashlib.sha256(str(command).encode("utf-8")).hexdigest(),
         "timeout": timeout, "pid": None, "deadline_epoch": time.time() + timeout * 2 + 180,
         "baseline_dir": baseline_dir, "baseline_ref": baseline_ref,
+        "check_new_tests_fail": bool(check_new_tests_fail),
     }
     atomic_write_json(job_file(home, job_id), job)
 

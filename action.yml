@@ -48,6 +48,14 @@ inputs:
     description: Space-separated allowed path prefixes/globs for this change
     required: false
     default: ""
+  allow-gate-config:
+    description: Allow modifying CI/linter/test gate configs ("true"/"false")
+    required: false
+    default: "false"
+  check-new-tests-fail:
+    description: Verify new/modified tests fail on the unmodified baseline first ("true"/"false")
+    required: false
+    default: "false"
   author:
     description: Author identifier recorded for the reviewed change
     required: false
@@ -85,6 +93,7 @@ runs:
         INPUT_STAGED: ${{ inputs.staged }}
         INPUT_GOAL: ${{ inputs.goal }}
         INPUT_ALLOWED_PATHS: ${{ inputs['allowed-paths'] }}
+        INPUT_ALLOW_GATE_CONFIG: ${{ inputs['allow-gate-config'] }}
         INPUT_AUTHOR: ${{ inputs.author }}
       run: |
         set -euo pipefail
@@ -93,6 +102,7 @@ runs:
         if [ -n "$INPUT_BASE" ]; then args+=(--base "$INPUT_BASE"); fi
         if [ -n "$INPUT_DIFF_FILE" ]; then args+=(--diff "$INPUT_DIFF_FILE"); fi
         if [ "$INPUT_STAGED" = "true" ]; then args+=(--staged); fi
+        if [ "$INPUT_ALLOW_GATE_CONFIG" = "true" ]; then args+=(--allow-gate-config); fi
         if [ -n "$INPUT_ALLOWED_PATHS" ]; then
           read -r -a allowed <<< "$INPUT_ALLOWED_PATHS"
           args+=(--allowed-paths "${allowed[@]}")
@@ -110,12 +120,12 @@ runs:
         INPUT_SLUG: ${{ inputs.slug }}
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_CHECK_TDD: ${{ inputs['check-new-tests-fail'] }}
       run: |
         set -uo pipefail
-        python3 "$GITHUB_ACTION_PATH/tools/auditkit.py" review-change verify \
-          --cr-id "$CR_ID" --slug "$INPUT_SLUG" --command "$INPUT_COMMAND" \
-          --timeout "$INPUT_TIMEOUT" --approve "github-actions-workflow" \
-          > "$RUNNER_TEMP/ai-audit-verify.json" || true
+        vargs=(review-change verify --cr-id "$CR_ID" --slug "$INPUT_SLUG" --command "$INPUT_COMMAND" --timeout "$INPUT_TIMEOUT" --approve "github-actions-workflow")
+        if [ "$INPUT_CHECK_TDD" = "true" ]; then vargs+=(--check-new-tests-fail); fi
+        python3 "$GITHUB_ACTION_PATH/tools/auditkit.py" "${vargs[@]}" > "$RUNNER_TEMP/ai-audit-verify.json" || true
         cat "$RUNNER_TEMP/ai-audit-verify.json"
 
     - id: adjudicate

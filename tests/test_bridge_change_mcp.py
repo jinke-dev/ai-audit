@@ -641,7 +641,7 @@ class McpServerEndToEndTests(unittest.TestCase):
                 rid_tl = send("tools/list")
                 tl = read_resp(rid_tl)["result"]["tools"]
                 names = {t["name"] for t in tl}
-                self.assertEqual(names, {"precheck", "review_change_collect", "get_review_summary",
+                self.assertEqual(names, {"precheck", "deliverable_check", "review_change_collect", "get_review_summary",
                                          "review_change_adjudicate", "review_change_finalize",
                                          "start_change_verify", "poll_job"})
                 by_name = {t["name"]: t for t in tl}

@@ -34,6 +34,7 @@ def cmd_review_change(args) -> int:
             home, target_arg=args.target, slug_arg=args.slug, diff_file=args.diff,
             staged=bool(args.staged), base=args.base, proposal_file=args.proposal,
             goal=args.goal or "", allowed_paths=allowed or None, author=args.author or "caller-ai",
+            allow_gate_config=bool(getattr(args, "allow_gate_config", False)),
         )
         out = compact_review_summary(rec)
         if rec["mode"] == "proposal":
@@ -59,7 +60,8 @@ def cmd_review_change(args) -> int:
                                  print_commands=args.print_commands, approve_commands=_ok,
                                  approved_by=_by, model_channel=args.model_channel,
                                  baseline_dir=getattr(args, "baseline_dir", None),
-                                 baseline_ref=getattr(args, "baseline_ref", None))
+                                 baseline_ref=getattr(args, "baseline_ref", None),
+                                 check_new_tests_fail=bool(getattr(args, "check_new_tests_fail", False)))
 
     if act == "finalize":
         slug, _ = resolve_cr_location(home, args.cr_id, args.slug)

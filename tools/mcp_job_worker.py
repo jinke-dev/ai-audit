@@ -40,7 +40,8 @@ def main() -> int:
             rc = run_review_verify(Path(args.home), job["slug"], job["cr_id"], job["command"],
                                    timeout=int(job.get("timeout") or 180), approve_commands=True,
                                    approved_by=job["approved_by"], model_channel="mcp-background-job",
-                                   baseline_dir=job.get("baseline_dir"), baseline_ref=job.get("baseline_ref"))
+                                   baseline_dir=job.get("baseline_dir"), baseline_ref=job.get("baseline_ref"),
+                                   check_new_tests_fail=bool(job.get("check_new_tests_fail")))
         text = buf.getvalue().strip()
         parsed = json.loads(text) if text.startswith("{") else {"raw": text[-2000:]}
         job["status"] = "done" if rc == 0 else "completed_with_findings"

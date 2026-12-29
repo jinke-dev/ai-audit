@@ -27,13 +27,13 @@
 
 | | |
 |---|---|
-| **定位** | 证据驱动的工程审计与最小改造系统；默认只读，改代码必须用户明确授权 |
+| **定位** | 证据驱动的工程审计与最小改造系统；为**好 AI 和坏 AI** 都套上 Guard 防护 + Review 独立审核 + Score 主人验收三层确定性护栏；默认只读，改代码须用户授权 |
 | **入口** | Agent Skill · CLI（`auditkit`）· 纯标准库 MCP stdio server · GitHub Action |
 | **三分数** | **A** 工程成熟度 / **B** 产出符合度 / **C** 工程适配度（含 OE 过度工程化 / UG 欠工程化）；三分数并列呈现，综合分仅作参考 |
 | **证据** | E0 文档声明 → E1 代码/配置 → E2 可重复测试/静态检查 → E3 真实产出 → E4 持续业务效果；没证据写未验证 |
 | **主闭环** | 审计 → 最小改造 → 验证；按需教学；调研 → 受控自我迭代；私有项目 → 安全开源 |
 | **运行环境** | Python 3.12+；核心确定性工具仅用标准库 |
-| **当前版本** | `v1.19.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **当前版本** | `v1.20.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 四矩阵全量测试 + 开源发布只读自检 |
 
 ## 为什么不是“又一个 AI code review”？
@@ -42,7 +42,7 @@
 |---|---|
 | 给建议、靠感觉、难以复核 | 每条结论绑定证据分级与文件/行号位置，写进 `evidence.jsonl` |
 | 评完就完 | 先冻结验收标准与固定样本（B 类），再用 `evaluate --apply` 绑定复算 |
-| 改代码靠自信 | `review-change` 在临时副本用真基线跑 before/after 测试；回归、越界、密钥、测试削弱硬门禁 |
+| 改代码靠自信 | `review-change` 在临时副本用真基线跑 before/after 测试；回归、越界、密钥、测试削弱/偷加 `skip`、改闸门配置、全局 lint 屏蔽与假回归测试（`--check-new-tests-fail`）硬门禁 |
 | 谁都能关单 | findings 关单必须非作者独立复核（`closed_by_review`），作者自查不算 |
 | 追热词、堆框架 | 默认只读；五问反证；明确“可以保持不变”的部分；不过度工程化 |
 | 把项目越改越重 | 只补最必要的那几处；核心流程零第三方运行时依赖 |
@@ -78,15 +78,23 @@ flowchart LR
 
 完整过程、评分口径、独立复核与「未验证 / 未做到」的边界：[`docs/案例-真实项目审计.md`](docs/案例-真实项目审计.md)。最小改造样板（32 行脚本 → 74 行 + 4 条测试、零第三方依赖）见 [`docs/案例-下载目录整理器.md`](docs/案例-下载目录整理器.md)。
 
-## 60 秒上手
+## 60 秒上手（10 秒现场演示 + 可直接安装）
 
 ```bash
 git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
+python examples/catch-ai-cheating-demo/run_demo.py   # 10 秒看 3 个 AI 翻车陷阱被 0 Token 当场抓包
+pip install -e .                                     # 可选：零第三方运行时依赖，注册 auditkit / ai-audit / ai-audit-mcp
+
 python tools/auditkit.py integrate install    # 安装共享 Skill/CLI（不擅自改 harness 配置）
 python tools/auditkit.py integrate status
-python tools/auditkit.py precheck --target /path/to/your-project   # 秒级只读预检，不给最终分数
+python tools/auditkit.py precheck --target /path/to/your-project                                                        # 1. 秒级只读预检（0 Token，自动建档生成 profile.json）
+python tools/auditkit.py deliverable-check --dir /path/to/outputs                                                       # 2. 确定性交付物验货（抓空/TODO/破JSON/空章节）
+python tools/auditkit.py acceptance --slug my-project --must "每份输出含真实来源" --must "无占位符或空内容" --only-custom  # 3. 用人话冻结主人标准
+python tools/auditkit.py review-change collect --target /path/to/your-project --goal "修复导出"                          # 4. 改动防作弊门禁
+python tools/auditkit.py review-change verify --cr-id <cr_id> --command "python -m pytest -q" --check-new-tests-fail --approve <确认人>
+python tools/auditkit.py review-change adjudicate --cr-id <cr_id>                                                       # 0=PASS 1=FAIL 2=BLOCKED
 ```
 
 然后把这句话交给你的编码 Agent（Claude Code、Codex、Cursor、Gemini CLI、Kimi、MiniMax Code、WorkBuddy、ZCode 等均可）：
@@ -107,6 +115,8 @@ python tools/auditkit.py validate   --slug my-project
 python tools/auditkit.py round      --slug my-project --save --note "首轮审计"
 ```
 
+> **好 AI 和坏 AI 都能跑通**：v1.20 起 `skills/ai-audit/SKILL.md` 采用渐进式披露（主文件极简，进阶与独立审核模板按需加载），降低弱模型摩擦，也避免强模型浪费上下文。
+>
 > 所有档案只写在 ai-audit 自己的 `audits/<slug>/`；被审项目目录永远只读，不需要把报告写进别人仓库。
 
 ## 核心能力
@@ -117,7 +127,7 @@ python tools/auditkit.py round      --slug my-project --save --note "首轮审�
 | **深水区线索** | 上帝文件/超大模块/函数复杂度、重复代码/机械拆分/死代码线索、交付索引、兄弟交付物一致性、文档声明命令实测 | `deepchecks` |
 | **Agent 工程实践线索** | 12 类只读线索：tool_contract、bounded_loop、trajectory_eval、eval_isolation、memory_governance、human_approval、deterministic_gate，以及 architecture_fitness、actionable_feedback、harnessability、multi_trial_eval、grader_calibration | `deepchecks` → `agent_practice` |
 | **编码 Agent 护栏** | 指令文件体积、`.claude/settings*.json` allow/deny、hooks 脚本引用、CI PR 触发、CODEOWNERS；v1.17 起含 MCP 配置与 Skill 脚本引用只读线索 | `agentchecks` |
-| **产出验收（B 类）** | 冻结验收标准与边界样本、固定样本集、`evaluate --apply` 回写；手改与降级会被复算拒绝 | `acceptance` · `evalset` · `evaluate` |
+| **产出验收（B 类）** | 冻结准则（含 `--must`/`--checklist`/`--only-custom`）与边界样本、`deliverable-check` 一键确定性验货、`evaluate --apply` 绑定回写 | `acceptance` · `deliverable-check` · `evalset` · `evaluate` |
 | **改动评审** | 路径/密钥/测试削弱/越界硬门禁；临时副本真基线 before/after 测试；规则裁决与语义定稿；SARIF 输出 | `review-change` · `ai_bridge.py` · MCP |
 | **受控知识更新** | 外部资料候选 → 出处/查重 → 沙盒 → 非作者复核 → 合并/回滚；`patrol` 只产候选 | `intake` |
 | **安全开源** | 只读演练 → staging 清洗/脱敏/复扫；不导入私有历史、不自动发布 | `opensource` |

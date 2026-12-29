@@ -8,6 +8,7 @@ from .bridge_precheck import cmd_precheck
 from .bridge_review_cmd import cmd_review_change
 from .bridge_integrate import cmd_integrate
 from .change_external import cmd_external_review
+from .deliverable_check import add_deliverable_check_parser
 from .housekeeping import cmd_housekeeping
 from .selfgap_parser import add_selfgap_parser
 
@@ -32,6 +33,7 @@ def add_bridge_parsers(sub) -> None:
     src.add_argument("--proposal", help="未写代码的方案说明 Markdown/文本文件（方案评审模式）")
     c.add_argument("--goal", default="", help="本次改动声明的业务目的（用于合理性对齐）")
     c.add_argument("--allowed-paths", nargs="*", default=[], help="声明允许修改的路径前缀/通配模式（可逗号分隔）")
+    c.add_argument("--allow-gate-config", action="store_true", help="显式允许本次改动修改 CI/linter/测试闸门配置（默认硬阻断）")
     c.add_argument("--author", default="caller-ai", help="发起/被审改动的作者标识（复核判定时对比独立性）")
 
     v = rcs.add_parser("verify", help="在临时副本 before/after 跑沙盒测试对比回归（需 --print-commands 或用户确认）")
@@ -45,6 +47,7 @@ def add_bridge_parsers(sub) -> None:
     v.add_argument("--approve", metavar="CONFIRMER", help="一步确认执行沙盒回归并记录确认人（等价于 --approve-commands --approved-by，用户已同意时无需先单独跑 --print-commands）")
     v.add_argument("--baseline-dir", help="显式指定改动前基线目录（非 git 项目推荐；before/after 均从该目录的临时副本构造）")
     v.add_argument("--baseline-ref", help="git 项目指定用于对比的基线 ref/commit（默认取 --base 或 HEAD）")
+    v.add_argument("--check-new-tests-fail", action="store_true", help="TDD 红灯校验：把补丁中的测试改动单独打到未改旧代码基线上跑一遍，确保新测试会失败")
     v.add_argument("--model-channel")
 
     f = rcs.add_parser("finalize", help="合并语义裁判结论与硬门禁校验，输出最终判定与 Markdown 报告")
@@ -96,3 +99,4 @@ def add_bridge_parsers(sub) -> None:
 
     # 自身缺口闭环（selfgap）：跨工作区调用 ai-audit 时同样可用；装配放在这里以保持 cli.py ≤400 行
     add_selfgap_parser(sub)
+    add_deliverable_check_parser(sub)

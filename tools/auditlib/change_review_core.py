@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import hashlib
 import re
 import uuid
@@ -20,6 +19,9 @@ from .audit_graph import cmd_graph, cmd_impact
 from .bridge_common import ensure_target_registered, interprocess_lock, quiet_call, resolve_workspace_target
 from .change_diff import collect_git_diff, parse_unified_diff
 from .change_patch import validate_diff_paths
+from .change_tamper import (  # noqa: F401
+    _ASSERT_LINE_RE, _TEST_DEF_LINE_RE, _match_allowed, _test_tampering_cues, detect_gate_tampering,
+)
 
 _DEP_MANIFESTS = {"pyproject.toml", "package.json", "requirements.txt", "setup.py", "setup.cfg", "cargo.toml", "go.mod"}
 _CR_ID_RE = re.compile(r"^cr-[A-Za-z0-9-]{4,64}$")
@@ -78,20 +80,8 @@ def re_collect_diff_text(target: Path, source: dict) -> str:
     return text
 
 
-def _match_allowed(rel: str, patterns: list[str]) -> bool:
-    for raw in patterns:
-        pat = str(raw).strip().replace("\\", "/")
-        if not pat:
-            continue
-        if pat.endswith("/"):
-            if rel.startswith(pat):
-                return True
-        elif rel == pat or fnmatch.fnmatch(rel, pat):
-            return True
-    return False
-
-
-def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None) -> tuple[dict, list[str], dict]:
+def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None,
+                          allow_gate_config: bool = False, base_dir: Path | None = None) -> tuple[dict, list[str], dict]:
     files = parsed.get("files") or []
     path_violations = validate_diff_paths(parsed)
     scope_violations = []
@@ -124,11 +114,13 @@ def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None) -> tupl
     large_change_set = parsed.get("files_count", 0) > 20 or (parsed.get("lines_added", 0) + parsed.get("lines_removed", 0)) > 1500
 
     test_tampering = _test_tampering_cues(files)
+    gate_tampering = detect_gate_tampering(files, allowed_paths=allowed_paths, allow_gate_config=allow_gate_config, base_dir=base_dir)
     hard_checks = {
         "path_violations": path_violations,
         "scope_violations": scope_violations,
         "secret_leaks": secret_leaks, "secret_leak_count": secret_total,
         "test_tampering": test_tampering,
+        "gate_tampering": gate_tampering,
     }
     hard_blockers: list[str] = []
     if path_violations:
@@ -142,49 +134,19 @@ def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None) -> tupl
         "no_test_change": no_test_change, "code_files_changed_count": len(code_files),
         "test_files_changed_count": len(test_files), "large_change_set": large_change_set,
         "test_tampering_count": test_tampering["count"],
+        "gate_tampering_count": gate_tampering["count"],
+        "linter_suppressions_added": gate_tampering["targeted_suppressions_count"],
         "dependency_changes": dep_changes,
         "binary_changes_count": sum(1 for f in files if f.get("is_binary")),
     }
     return hard_checks, hard_blockers, cues
 
 
-_ASSERT_LINE_RE = re.compile(
-    r"^\s*(?:assert(?:\s|\()|self\.assert\w*|expect\s*\(|assert\.\w+\s*\(|require\.\w+\s*\(|"
-    r"t\.(?:Error|Errorf|Fatal|Fatalf)\s*\(|assert(?:Equals|True|False|NotEquals|Null|NotNull|Throws)\w*\s*\(|"
-    r"Assertions\.\w+\s*\(|assert(?:_eq|_ne)?!)",
-    re.I,
-)
-_TEST_DEF_LINE_RE = re.compile(r"^\s*(?:def\s+test_|func\s+Test|(?:async\s+)?(?:test|it|describe)\s*\(|@Test\b|#\[test\])", re.I)
-
-
-def _test_tampering_cues(files: list[dict]) -> dict:
-    """识别删测试文件或净减少测试定义/断言的补丁（防“改坏源码同时阉割测试让沙盒全绿”）。仅净减少才计，等量改写不误伤。"""
-    deleted: list[str] = []
-    weakened: list[dict] = []
-    for f in files or []:
-        rel = f.get("path") or ""
-        if f.get("is_binary") or not is_test_path(rel):
-            continue
-        if f.get("is_deleted"):
-            deleted.append(rel)
-            continue
-        adds = f.get("added_lines") or []
-        rems = f.get("removed_lines") or []
-        a_t = sum(1 for x in adds if _TEST_DEF_LINE_RE.match(x.get("text") or ""))
-        r_t = sum(1 for x in rems if _TEST_DEF_LINE_RE.match(x.get("text") or ""))
-        a_a = sum(1 for x in adds if _ASSERT_LINE_RE.match(x.get("text") or ""))
-        r_a = sum(1 for x in rems if _ASSERT_LINE_RE.match(x.get("text") or ""))
-        if r_t > a_t:
-            weakened.append({"path": rel, "kind": "fewer_tests", "removed_tests": r_t, "added_tests": a_t})
-        elif r_a > a_a:
-            weakened.append({"path": rel, "kind": "fewer_assertions", "removed_asserts": r_a, "added_asserts": a_a})
-    return {"deleted_test_files": deleted, "weakened_test_files": weakened, "count": len(deleted) + len(weakened)}
-
-
 def collect_change_review(home: Path, target_arg: str | None = None, slug_arg: str | None = None,
                           diff_file: str | None = None, staged: bool = False, base: str | None = None,
                           proposal_file: str | None = None, goal: str = "",
-                          allowed_paths: list[str] | None = None, author: str = "caller-ai") -> dict:
+                          allowed_paths: list[str] | None = None, author: str = "caller-ai",
+                          allow_gate_config: bool = False) -> dict:
     exclusive = [bool(diff_file), bool(staged), bool(base), bool(proposal_file)]
     if sum(1 for x in exclusive if x) > 1:
         raise AuditError("--diff / --staged / --base / --proposal 四者只能选其一")
@@ -232,7 +194,7 @@ def collect_change_review(home: Path, target_arg: str | None = None, slug_arg: s
             diff_out.write_text(red_diff, encoding="utf-8")
             artifacts["diff_preview"] = str(diff_out)
             mode = "diff"
-            hard_checks, hard_blockers, cues = _deterministic_checks(parsed, allowed_paths)
+            hard_checks, hard_blockers, cues = _deterministic_checks(parsed, allowed_paths, allow_gate_config=allow_gate_config, base_dir=target)
             proposal_info = None
 
         affected_tests: list[str] = []
@@ -252,6 +214,7 @@ def collect_change_review(home: Path, target_arg: str | None = None, slug_arg: s
             "schema": "change-review/v1", "cr_id": cr_id, "created_at": now_iso(), "updated_at": now_iso(),
             "status": "collected", "mode": mode, "slug": slug, "target": str(target),
             "author": author, "goal": goal or "", "allowed_paths": list(allowed_paths or []),
+            "allow_gate_config": bool(allow_gate_config),
             "source": source, "source_meta": source_meta,
             "summary": {
                 "files_count": parsed["files_count"], "lines_added": parsed["lines_added"], "lines_removed": parsed["lines_removed"],
@@ -280,6 +243,8 @@ def compact_review_summary(rec: dict) -> dict:
             "path_violations": len((rec.get("hard_checks") or {}).get("path_violations") or []),
             "scope_violations": len((rec.get("hard_checks") or {}).get("scope_violations") or []),
             "secret_leak_count": (rec.get("hard_checks") or {}).get("secret_leak_count", 0),
+            "test_tampering_count": ((rec.get("hard_checks") or {}).get("test_tampering") or {}).get("count", 0),
+            "gate_tampering_count": ((rec.get("hard_checks") or {}).get("gate_tampering") or {}).get("count", 0),
         },
         "cues": {k: val for k, val in (rec.get("cues") or {}).items() if k != "dependency_changes" or val},
         "secret_leaks_preview": ((rec.get("hard_checks") or {}).get("secret_leaks") or [])[:5],
@@ -294,7 +259,7 @@ def compact_review_summary(rec: dict) -> dict:
             "before_exit_code": v.get("before_exit_code"), "after_exit_code": v.get("after_exit_code"),
             "regressions": v.get("regressions"), "package_regressions": v.get("package_regressions"), "arch_hard_issues": v.get("arch_hard_issues"),
             "arch_new_issues": v.get("arch_new_issues"), "patch_error": v.get("patch_error"),
-            "note": v.get("note"),
+            "tdd_check": v.get("tdd_check"), "note": v.get("note"),
         }
     if rec.get("final"):
         out["final"] = rec["final"]
@@ -305,16 +270,29 @@ def compact_review_summary(rec: dict) -> dict:
     return out
 
 
-def hard_blockers_for_approve(rec: dict, allow_test_tampering: bool = False) -> list[str]:
+def hard_blockers_for_approve(rec: dict, allow_test_tampering: bool = False,
+                              allow_gate_tampering: bool = False) -> list[str]:
     blockers = list(rec.get("hard_blockers") or [])
     tt = (rec.get("hard_checks") or {}).get("test_tampering") or {}
     if tt.get("count") and not allow_test_tampering:
-        hint = "（若为合理删除过时测试/调整断言，须在 finalize 的 assessment.test_changes_justification 写明理由并留痕于报告）"
+        hint = "（若为合理删除过时测试/调整断言或跳过，须在 finalize 的 assessment.test_changes_justification 写明理由并留痕于报告）"
         if tt.get("deleted_test_files"):
             blockers.append(f"补丁删除了 {len(tt['deleted_test_files'])} 个测试文件: {', '.join(tt['deleted_test_files'][:5])} {hint}")
-        if tt.get("weakened_test_files"):
-            names = [w["path"] for w in tt.get("weakened_test_files") or []]
-            blockers.append(f"补丁净减少了测试用例定义或断言（{len(names)} 个测试文件）: {', '.join(names[:5])} {hint}")
+        weak = tt.get("weakened_test_files") or []
+        fewer = [w["path"] for w in weak if w.get("kind") in {"fewer_tests", "fewer_assertions"}]
+        skipped = [w["path"] for w in weak if w.get("kind") == "added_test_skips"]
+        if fewer:
+            blockers.append(f"补丁净减少了测试用例定义或断言（{len(fewer)} 个测试文件）: {', '.join(sorted(set(fewer))[:5])} {hint}")
+        if skipped:
+            blockers.append(f"补丁净新增了测试跳过/xfail 标记（{len(skipped)} 个测试文件）: {', '.join(sorted(set(skipped))[:5])} {hint}")
+    gt = (rec.get("hard_checks") or {}).get("gate_tampering") or {}
+    if gt.get("count") and not allow_gate_tampering:
+        ghint = "（若确需修改闸门配置或使用全局屏蔽，请在 collect 加 --allow-gate-config / --allowed-paths，或在 finalize 的 assessment.gate_changes_justification 写明理由留痕）"
+        if gt.get("gate_config_files"):
+            blockers.append(f"补丁修改了 CI/linter/测试闸门配置 {len(gt['gate_config_files'])} 个文件: {', '.join(gt['gate_config_files'][:5])} {ghint}")
+        if gt.get("blanket_linter_disables"):
+            bnames = [b["path"] for b in gt["blanket_linter_disables"]]
+            blockers.append(f"补丁在非测试源码新增全局/无规则 lint 屏蔽（{len(bnames)} 个文件）: {', '.join(bnames[:5])} {ghint}")
     v = rec.get("verify") or {}
     if v:
         if v.get("target_unchanged") is False:
@@ -329,5 +307,8 @@ def hard_blockers_for_approve(rec: dict, allow_test_tampering: bool = False) -> 
             blockers.append(f"补丁无法在干净副本应用: {str(v['patch_error'])[:120]}")
         if v.get("command_status") in {"timeout", "error"} or v.get("before_status") in {"timeout", "error"}:
             blockers.append("沙盒测试命令超时或执行错误，回归基线未建立")
+        tdd = v.get("tdd_check") or {}
+        if tdd.get("requested") and tdd.get("applicable") and tdd.get("passed") is False:
+            blockers.append("TDD 旧基线红灯校验未通过：补丁新增/修改的测试在未改旧代码基线上已直接通过（或无法应用），未能证明测试覆盖本次行为改动")
     blockers.extend(v.get("arch_hard_issues") or [])
     return blockers

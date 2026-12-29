@@ -25,6 +25,7 @@ from .audit_graph import build_import_graph
 from .bridge_common import find_import_cycles
 from .change_patch import apply_unified_diff_to_tree
 from .change_review_core import cr_dir, load_review, re_collect_diff_text, save_review
+from .change_tamper import run_tdd_baseline_check
 from .change_test_results import combine_step_result, xml_fingerprints
 from .verification_probe import _copy_for_probe
 
@@ -44,13 +45,10 @@ def _split_command(command: str) -> list[str]:
 
 def _rmtree_force(path: Path) -> None:
     def _onerr(func, p, _):
-        try:
-            os.chmod(p, stat.S_IWRITE)
-        except OSError:
-            pass
+        try: os.chmod(p, stat.S_IWRITE)
+        except OSError: pass
         func(p)
-    if path.exists():
-        shutil.rmtree(path, onerror=_onerr)
+    if path.exists(): shutil.rmtree(path, onerror=_onerr)
 
 
 def _exec_cmd(argv: list[str], cwd: Path, timeout: int) -> dict:
@@ -88,41 +86,30 @@ def _run_and_measure(argv: list[str], root: Path, timeout: int) -> tuple[dict, d
 
 
 def _arch_metrics(root: Path) -> dict:
-    code_rels = []
-    sizes = {}
+    code_rels, sizes = [], {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in sorted(dirnames)
-                       if d.lower() not in IGNORE_DIRS and not d.lower().startswith(".git")
-                       and not (Path(dirpath) / d).is_symlink()]
+        dirnames[:] = [d for d in sorted(dirnames) if d.lower() not in IGNORE_DIRS and not d.lower().startswith(".git") and not (Path(dirpath) / d).is_symlink()]
         for name in sorted(filenames):
             p = Path(dirpath) / name
-            if p.is_symlink() or p.suffix.lower() not in CODE_EXTS:
-                continue
+            if p.is_symlink() or p.suffix.lower() not in CODE_EXTS: continue
             rel = p.relative_to(root).as_posix()
-            if is_test_path(rel) or p.stat().st_size > 600_000:
-                continue
-            code_rels.append(rel)
-            sizes[rel] = count_lines(read_text(p))
+            if is_test_path(rel) or p.stat().st_size > 600_000: continue
+            code_rels.append(rel); sizes[rel] = count_lines(read_text(p))
     graph = build_import_graph(root, sorted(code_rels))
     cycles = find_import_cycles(graph["nodes"], graph["edges"], max_cycles=20)
     god_files = sorted([r for r, n in sizes.items() if n >= 800])
     over_files = sorted([r for r, n in sizes.items() if n > 400])
     return {"max_lines": max(sizes.values(), default=0), "god_files": god_files, "god_count": len(god_files),
-            "oversized_files": over_files, "oversized_count": len(over_files),
-            "cycle_count_sample": len(cycles), "cycle_samples": cycles[:10]}
+            "oversized_files": over_files, "oversized_count": len(over_files), "cycle_count_sample": len(cycles), "cycle_samples": cycles[:10]}
 
 
 def _extract_git_ref(target: Path, ref: str, dst: Path, max_files: int = 10000, max_bytes: int = 500 * 1024 * 1024) -> dict:
     """用只读 git archive 把指定 commit 的文件树导出到临时目录（不解压符号链接，校验每条路径防穿越）。"""
-    if not ref or ref.startswith("-"):
-        raise AuditError(f"非法 git ref: {ref!r}")
-    proc = subprocess.run(["git", "-C", str(target), "archive", "--format=tar", ref],
-                          capture_output=True, timeout=60)
-    if proc.returncode != 0:
-        raise AuditError(f"git archive {ref} 失败: {(proc.stderr or b'').decode('utf-8', errors='replace')[:200]}")
+    if not ref or ref.startswith("-"): raise AuditError(f"非法 git ref: {ref!r}")
+    proc = subprocess.run(["git", "-C", str(target), "archive", "--format=tar", ref], capture_output=True, timeout=60)
+    if proc.returncode != 0: raise AuditError(f"git archive {ref} 失败: {(proc.stderr or b'').decode('utf-8', errors='replace')[:200]}")
     dst.mkdir(parents=True, exist_ok=True)
-    count = 0
-    total = 0
+    count = total = 0
     with tarfile.open(fileobj=io.BytesIO(proc.stdout or b""), mode="r:") as tf:
         for member in tf:
             rel = member.name
@@ -208,17 +195,16 @@ def _prepare_baselines(target: Path, source: dict, diff_text: str, tmp: Path,
 
 
 def _baseline_label(source: dict, baseline_dir: str | None, baseline_ref: str | None) -> str:
-    if baseline_dir:
-        return "explicit_baseline_dir"
-    if source.get("kind") == "git" or baseline_ref:
-        return f"git_archive:{baseline_ref or source.get('base') or 'HEAD'}"
+    if baseline_dir: return "explicit_baseline_dir"
+    if source.get("kind") == "git" or baseline_ref: return f"git_archive:{baseline_ref or source.get('base') or 'HEAD'}"
     return "external_diff_auto"
 
 
 def run_review_verify(home: Path, slug: str, cr_id: str, command: str, timeout: int = 180,
                       print_commands: bool = False, approve_commands: bool = False,
                       approved_by: str | None = None, model_channel: str | None = None,
-                      baseline_dir: str | None = None, baseline_ref: str | None = None) -> int:
+                      baseline_dir: str | None = None, baseline_ref: str | None = None,
+                      check_new_tests_fail: bool = False) -> int:
     rec = load_review(home, slug, cr_id)
     if rec.get("mode") != "diff":
         raise AuditError("方案评审（proposal）没有可打补丁的代码 diff，不能跑沙盒回归；请用 review-change finalize 做方案裁判")
@@ -255,22 +241,26 @@ def run_review_verify(home: Path, slug: str, cr_id: str, command: str, timeout: 
     started_at = now_iso()
     tmp_parent = os.environ.get("AI_AUDIT_CR_TMP_ROOT")
     tmp = Path(tempfile.mkdtemp(prefix="ai-cr-verify-", dir=tmp_parent if tmp_parent and Path(tmp_parent).is_dir() else None))
-    patch_error = None
-    apply_info = None
+    patch_error = apply_info = b_step = a_step = b_res = a_res = arch_before = arch_after = tdd_check = None
     baseline_info: dict = {}
-    b_step = a_step = None
-    b_res = a_res = None
-    arch_before = arch_after = None
     baseline_kind = baseline_label
-
     try:
         before_dir, after_dir, baseline_kind, baseline_info, patch_error, apply_info = _prepare_baselines(
             target, rec.get("source") or {}, diff_text, tmp, baseline_dir, baseline_ref)
         if patch_error is None:
+            tdd_base = None
+            if check_new_tests_fail:
+                tdd_base = tmp / "tdd_base"
+                shutil.copytree(before_dir, tdd_base, symlinks=True)
             arch_before = _arch_metrics(before_dir)
             b_step, b_res = _run_and_measure(argv, before_dir, timeout)
             arch_after = _arch_metrics(after_dir)
             a_step, a_res = _run_and_measure(argv, after_dir, timeout)
+            if tdd_base is not None and b_step and a_step:
+                code_cnt = int((rec.get("cues") or {}).get("code_files_changed_count") or 0)
+                tdd_check = run_tdd_baseline_check(
+                    tdd_base, tmp, diff_text, argv, timeout, b_step, b_res, a_step,
+                    code_cnt, _run_and_measure, apply_unified_diff_to_tree)
     finally:
         _rmtree_force(tmp)
 
@@ -327,7 +317,9 @@ def run_review_verify(home: Path, slug: str, cr_id: str, command: str, timeout: 
     command_status = (a_step or {}).get("status") if ran_after else ("patch_failed" if patch_error else "not_run")
     after_exit = (a_step or {}).get("exit_code")
     before_exit = (b_step or {}).get("exit_code")
-    verify_passed = bool(patch_error is None and ran_after and a_step.get("status") == "passed" and regression_free and target_unchanged and sandbox_deleted)
+    tdd_failed = bool(tdd_check and tdd_check.get("requested") and tdd_check.get("applicable") and tdd_check.get("passed") is False)
+    verify_passed = bool(patch_error is None and ran_after and a_step.get("status") == "passed"
+                         and regression_free and not tdd_failed and target_unchanged and sandbox_deleted)
 
     clean_b = {k: v for k, v in (b_step or {}).items() if not k.startswith("_")}
     clean_a = {k: v for k, v in (a_step or {}).items() if not k.startswith("_")}
@@ -359,11 +351,12 @@ def run_review_verify(home: Path, slug: str, cr_id: str, command: str, timeout: 
         "arch_before": {k: v for k, v in (arch_before or {}).items() if k != "cycle_samples"},
         "arch_after": {k: v for k, v in (arch_after or {}).items() if k != "cycle_samples"},
         "arch_new_issues": arch_new_issues, "arch_hard_issues": arch_hard_issues,
-        "verify_passed": verify_passed,
+        "verify_passed": verify_passed, "tdd_check": tdd_check,
         "target_unchanged": target_unchanged, "sandbox_deleted": sandbox_deleted,
         "note": ("测试全绿且无回归" if verify_passed else
-                 ("无新增回归但套件本身未全绿（含改动前已失败的测试）" if (ran_after and regression_free and not patch_error and not arch_hard_issues)
-                  else "存在回归/补丁无法应用/测试异常，不能判合理可合")),
+                 ("TDD 旧基线红灯校验未通过：新测试在旧代码上未失败" if tdd_failed else
+                  ("无新增回归但套件本身未全绿（含改动前已失败的测试）" if (ran_after and regression_free and not patch_error and not arch_hard_issues)
+                   else "存在回归/补丁无法应用/测试异常，不能判合理可合"))),
     }
     rec["verify"] = vdoc
     invalidated_at = now_iso()
@@ -398,6 +391,6 @@ def run_review_verify(home: Path, slug: str, cr_id: str, command: str, timeout: 
         "regressions": regressions, "package_regressions": package_regressions, "fixed": fixed, "arch_hard_issues": arch_hard_issues, "arch_new_issues": arch_new_issues,
         "patch_error": patch_error, "target_unchanged": target_unchanged, "sandbox_deleted": sandbox_deleted,
         "test_wall_sec": vdoc["test_wall_sec"], "test_result_formats": formats_seen,
-        "baseline_source": baseline_kind, "verify_warnings": verify_warnings, "note": vdoc["note"],
+        "baseline_source": baseline_kind, "verify_warnings": verify_warnings, "tdd_check": tdd_check, "note": vdoc["note"],
     }, ensure_ascii=False, indent=2))
     return 0 if verify_passed else 1

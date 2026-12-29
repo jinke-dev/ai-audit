@@ -27,13 +27,13 @@ Engineering audit, minimal change, sandboxed verification and controlled self-im
 
 | | |
 |---|---|
-| **What** | Evidence-driven engineering audit and minimal-change system; read-only by default, code changes require explicit user authorization |
+| **What** | Evidence-driven engineering audit and minimal-change system; deterministic Guard + Review + Score rails for both strong and weak AIs; read-only by default, code changes require explicit user authorization |
 | **Interfaces** | Agent Skill · CLI (`auditkit`) · pure-stdlib MCP stdio server · GitHub Action |
 | **Three scores** | **A** engineering maturity / **B** deliverable fit / **C** engineering fit (over-engineering + under-engineering); always shown side by side, composite score is only a reference |
 | **Evidence** | E0 documentation → E1 code/config → E2 repeatable checks → E3 real deliverables → E4 sustained production outcomes; “unknown” is written as unknown |
 | **Loops** | audit → minimal change → verify; on-demand teaching; research → controlled self-improvement; private project → safe open-source |
 | **Runtime** | Python 3.12+; the deterministic core uses only the standard library |
-| **Version** | `v1.19.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **Version** | `v1.20.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 full test matrix + read-only open-source self-check |
 
 ## Why not another AI code review?
@@ -42,7 +42,7 @@ Engineering audit, minimal change, sandboxed verification and controlled self-im
 |---|---|
 | Suggestions based on vibes, hard to audit | Every claim is bound to an evidence tier and file/line location in `evidence.jsonl` |
 | One-shot comments | Acceptance criteria and fixed samples (B score) are frozen first and recomputed by `evaluate --apply` |
-| “Trust me, the fix is safe” | `review-change` runs before/after tests on the real baseline in a temporary sandbox; regressions, scope violations, secrets and test weakening are hard gates |
+| “Trust me, the fix is safe” | `review-change` runs before/after tests on the real baseline in a temporary sandbox; regressions, scope violations, secrets, test weakening/`skip` additions, gate-config edits, blanket lint disables and non-red new tests (`--check-new-tests-fail`) are hard gates |
 | Anyone can close a finding | Findings need a non-author independent review (`closed_by_review`); self-check does not count |
 | Chase buzzwords, add frameworks | Read-only by default; five-question refutation; explicitly lists what should stay unchanged; no over-engineering |
 | Make the project heavier | Fix only what is necessary; zero third-party runtime dependencies in the core flow |
@@ -78,15 +78,23 @@ Public summaries of two real audits (project names and business identifiers anon
 
 Full process, scoring rules, independent review and limits: [`docs/案例-真实项目审计.md`](docs/案例-真实项目审计.md) (Chinese). Minimal-change walkthrough: [`docs/案例-下载目录整理器.md`](docs/案例-下载目录整理器.md).
 
-## Quick start (60 seconds)
+## Quick start (10-second live demo + zero-dep install)
 
 ```bash
 git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
+python examples/catch-ai-cheating-demo/run_demo.py   # 10s: watch 3 AI cheating/slop traps caught with 0 tokens
+pip install -e .                                     # optional: zero runtime deps; installs auditkit / ai-audit / ai-audit-mcp
+
 python tools/auditkit.py integrate install    # install the shared Skill/CLI; does not silently edit harness configs
 python tools/auditkit.py integrate status
-python tools/auditkit.py precheck --target /path/to/your-project   # seconds, read-only, no final score
+python tools/auditkit.py precheck --target /path/to/your-project   # 1. Seconds, read-only, 0 tokens (also initializes profile.json)
+python tools/auditkit.py deliverable-check --dir /path/to/outputs  # 2. Deterministic deliverable check (empty/TODO/broken JSON)
+python tools/auditkit.py acceptance --slug my-project --must "Every output cites real sources" --must "No placeholders" --only-custom  # 3. Freeze owner criteria
+python tools/auditkit.py review-change collect --target /path/to/your-project --goal "Fix export"  # 4. Anti-gaming change gate
+python tools/auditkit.py review-change verify --cr-id <cr_id> --command "python -m pytest -q" --check-new-tests-fail --approve <confirmer>
+python tools/auditkit.py review-change adjudicate --cr-id <cr_id>  # 0=PASS 1=FAIL 2=BLOCKED
 ```
 
 Then send this to your coding agent (Claude Code, Codex, Cursor, Gemini CLI, Kimi, MiniMax Code, WorkBuddy, ZCode, etc.):
@@ -107,6 +115,8 @@ python tools/auditkit.py validate   --slug my-project
 python tools/auditkit.py round      --slug my-project --save --note "round 1"
 ```
 
+> **Built for both strong and weak AIs**: since v1.20, `skills/ai-audit/SKILL.md` uses progressive disclosure (minimal core Skill; advanced commands and the independent-reviewer prompt load on demand under `references/`).
+>
 > All artifacts stay in ai-audit's own `audits/<slug>/`; the audited project directory is always read-only.
 
 ## Core capabilities
@@ -117,7 +127,7 @@ python tools/auditkit.py round      --slug my-project --save --note "round 1"
 | **Deep checks** | God files / oversized modules / function complexity, duplicate code / mechanical split / dead-code clues, delivery index, sibling deliverable consistency, documented commands executed for real | `deepchecks` |
 | **Agent engineering practice clues** | 12 read-only cue families: tool_contract, bounded_loop, trajectory_eval, eval_isolation, memory_governance, human_approval, deterministic_gate, plus architecture_fitness, actionable_feedback, harnessability, multi_trial_eval, grader_calibration | `deepchecks` → `agent_practice` |
 | **Coding-agent guardrails** | Instruction file size, `.claude/settings*.json` allow/deny, hook script refs, CI PR triggers, CODEOWNERS; since v1.17 also MCP config and Skill script reference clues | `agentchecks` |
-| **Deliverable acceptance (B score)** | Frozen criteria and boundary samples, fixed evaluation sets, `evaluate --apply` write-back; manual edits or downgrades are rejected by recomputation | `acceptance` · `evalset` · `evaluate` |
+| **Deliverable acceptance (B score)** | Frozen criteria (including `--must`/`--checklist`/`--only-custom`) and boundary samples, 1-command `deliverable-check`, `evaluate --apply` write-back | `acceptance` · `deliverable-check` · `evalset` · `evaluate` |
 | **Change review** | Hard gates for paths/secrets/test weakening/scope; before/after tests on the real baseline in a temporary sandbox; rule verdict + semantic report; SARIF output | `review-change` · `ai_bridge.py` · MCP |
 | **Controlled knowledge update** | Candidate → provenance/dedupe → sandbox → non-author review → merge/rollback; `patrol` only produces candidates | `intake` |
 | **Safe open-source** | Dry run → staging sanitize/rescan; never imports private history, never publishes automatically | `opensource` |
