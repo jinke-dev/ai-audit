@@ -211,29 +211,37 @@ def _git_path_token(p: str) -> str:
 
 
 def _untracked_diffs(target: Path, limit: int = 50, max_bytes: int = 500_000,
-                     exclude: set[str] | None = None) -> tuple[str, list[str]]:
+                     exclude: set[str] | None = None,
+                     report: dict | None = None) -> tuple[str, list[str]]:
     proc = subprocess.run(["git", "-C", str(target), "ls-files", "--others", "--exclude-standard", "-z"],
                           capture_output=True, timeout=30)
     if proc.returncode != 0:
         return "", []
     raw_names = (proc.stdout or b"").decode("utf-8", errors="replace").split("\x00")
+    skip = set(exclude or ())
+    candidates = [rel for rel in sorted(x for x in raw_names if x) if rel not in skip]
     chunks: list[str] = []
     included: list[str] = []
-    skip = set(exclude or ())
-    for rel in sorted(x for x in raw_names if x):
+    skipped_oversized: list[str] = []
+    skipped_unreadable: list[str] = []
+    truncated_paths: list[str] = []
+    for rel in candidates:
         if len(included) >= limit:
-            break
-        if rel in skip:
+            truncated_paths.append(rel)
             continue
         p = target / rel
         try:
-            if not p.is_file() or p.is_symlink() or p.stat().st_size > max_bytes:
+            if not p.is_file() or p.is_symlink():
+                continue
+            if p.stat().st_size > max_bytes:
+                skipped_oversized.append(rel)
                 continue
             raw = p.read_bytes()
             if b"\x00" in raw[:8192]:
                 continue
             text = raw.decode("utf-8")
         except (OSError, UnicodeDecodeError):
+            skipped_unreadable.append(rel)
             continue
         a_tok, b_tok = _git_path_token(f"a/{rel}"), _git_path_token(f"b/{rel}")
         blob_id = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()[:7]
@@ -246,9 +254,14 @@ def _untracked_diffs(target: Path, limit: int = 50, max_bytes: int = 500_000,
                     udiff.insert(plus_idx[-1] + 1, "\\ No newline at end of file")
             chunks.append("\n".join(head_lines + udiff) + "\n")
         else:
-            # git 原生空文件补丁（index 0000000..e69de29）：git apply 与内部应用器均创建 0 字节文件
             chunks.append("\n".join(head_lines) + "\n")
         included.append(rel)
+    if report is not None:
+        report["all_untracked_paths"] = candidates
+        report["truncated_count"] = len(truncated_paths)
+        report["truncated_paths"] = truncated_paths[:20]
+        report["skipped_oversized"] = skipped_oversized[:20]
+        report["skipped_unreadable"] = skipped_unreadable[:20]
     return "".join(chunks), included
 
 
@@ -272,18 +285,25 @@ def collect_git_diff(target: Path, staged: bool = False, base: str | None = None
         return p.stdout or "", meta
 
     if base:
-        argv = ["git", "-C", str(target), "diff", "--no-color", "--no-ext-diff", base, "--"]
+        diff_base = base
+        if ".." in base:
+            left = base.split("..", 1)[0].strip()
+            if left and not left.startswith("-") and _SAFE_REF_RE.match(left):
+                meta["resolved_base"] = left
+        else:
+            mb = subprocess.run(["git", "-C", str(target), "merge-base", base, "HEAD"],
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+            if mb.returncode == 0 and (mb.stdout or "").strip():
+                diff_base = (mb.stdout or "").strip()
+                meta["resolved_base"] = diff_base
+        argv = ["git", "-C", str(target), "diff", "--no-color", "--no-ext-diff", diff_base, "--"]
         p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         if p.returncode != 0:
             raise AuditError(f"git diff {base} 失败: {(p.stderr or '')[:300]}")
         diff_out = p.stdout or ""
-        # v1.15（F-002）：显式 --base 也必须带上本地未跟踪新文件（git diff 不含 untracked）；
-        # 排除已在 git diff 出现的路径，防止 tracked→rm --cached 等场景重复计入同一文件。
-        # v1.15.1：用 git --name-only -z 取精确路径，避免 core.quotepath 八进制转义（"a/\344..."）
-        # 或路径含空格 / " b/" 时正则失配导致同名文件重复计入。
         np = subprocess.run(
             ["git", "-C", str(target), "-c", "core.quotepath=false", "diff", "--name-only", "-z",
-             "--no-color", "--no-ext-diff", base, "--"],
+             "--no-color", "--no-ext-diff", diff_base, "--"],
             capture_output=True, timeout=30,
         )
         if np.returncode == 0:
@@ -293,8 +313,10 @@ def collect_git_diff(target: Path, staged: bool = False, base: str | None = None
                 p for f in parse_unified_diff(diff_out)["files"]
                 for p in (f.get("old_path"), f.get("path")) if p
             }
-        ut_diff, ut_names = _untracked_diffs(target, exclude=seen)
+        ut_report: dict = {}
+        ut_diff, ut_names = _untracked_diffs(target, exclude=seen, report=ut_report)
         meta["untracked_files"] = ut_names
+        meta["untracked_report"] = ut_report
         return diff_out + ut_diff, meta
 
     head = subprocess.run(["git", "-C", str(target), "rev-parse", "--verify", "HEAD"], capture_output=True, timeout=15)
@@ -308,6 +330,8 @@ def collect_git_diff(target: Path, staged: bool = False, base: str | None = None
         p2 = subprocess.run(["git", "-C", str(target), "diff", "--no-color", "--no-ext-diff", "--"],
                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         out = (p1.stdout or "") + (p2.stdout or "")
-    ut_diff, ut_names = _untracked_diffs(target)
+    ut_report: dict = {}
+    ut_diff, ut_names = _untracked_diffs(target, report=ut_report)
     meta["untracked_files"] = ut_names
+    meta["untracked_report"] = ut_report
     return out + ut_diff, meta

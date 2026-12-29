@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from .core import (
-    AuditError, IGNORE_DIRS, audit_dir, find_secret_matches, home_dir, load_json,
+    AuditError, IGNORE_DIRS, audit_dir, find_secret_matches, home_dir, is_secret_like_name, load_json,
     now_iso, slug_ok_or_raise, write_json,
 )
 
@@ -57,7 +57,7 @@ def _collect_targets(files: list[str] | None, dir_arg: str | None, exts: set[str
                 if name.startswith("."):
                     continue
                 p = Path(dp) / name
-                if p.suffix.lower() not in exts:
+                if p.is_symlink() or p.suffix.lower() not in exts:
                     continue
                 key = os.path.normcase(str(p.resolve()))
                 if key not in seen:
@@ -99,7 +99,12 @@ def _check_markdown(path: Path, text: str, no_empty_sections: bool, check_links:
                 if n_lvl <= lvl:
                     end_ln = n_ln
                     break
-            body = [l for l in lines[ln : end_ln - 1] if l.strip() and not _MD_HEADING_RE.match(l)]
+            body = [
+                l for l in lines[ln : end_ln - 1]
+                if l.strip()
+                and not _MD_HEADING_RE.match(l)
+                and not re.match(r"^\s*(?:---+|\*\*\*+|___+|<!--.*-->|```|~~~)\s*$", l)
+            ]
             if not body:
                 issues.append({"rule": "empty_section", "message": f"Markdown 章节为空: {title}", "line": ln})
     if check_links:
@@ -118,7 +123,9 @@ def _check_markdown(path: Path, text: str, no_empty_sections: bool, check_links:
 
 
 def _is_empty_json_value(val) -> bool:
-    return val is None or val == "" or val == [] or val == {}
+    if isinstance(val, str):
+        return not val.strip()
+    return val is None or val == [] or val == {}
 
 
 def _check_json(text: str, require_keys: list[str]) -> list[dict]:
@@ -156,10 +163,58 @@ def _check_csv(path: Path, text: str, require_cols: list[str]) -> list[dict]:
     data_rows = [r for r in rows[1:] if any(c.strip() for c in r)]
     if not data_rows:
         issues.append({"rule": "csv_no_data_rows", "message": "CSV/TSV 只有表头、无数据行", "line": 1})
+    else:
+        for ridx, r in enumerate(data_rows, 2):
+            if len(r) != len(header):
+                issues.append({"rule": "csv_ragged_row", "message": f"CSV/TSV 第 {ridx} 行列数 ({len(r)}) 与表头 ({len(header)}) 不一致", "line": ridx})
+                break
     return issues
 
 
+_BINARY_DELIVERABLE_EXTS = {".pdf", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg"}
+
+
+def _check_binary_format(path: Path, raw: bytes) -> list[dict]:
+    import zipfile
+    ext = path.suffix.lower()
+    if ext == ".pdf":
+        if not raw.startswith(b"%PDF-") or b"%%EOF" not in raw[-2048:]:
+            return [{"rule": "corrupt_pdf", "message": "PDF 缺少 %PDF- 文件头或 %%EOF 结束标记", "line": 1}]
+        return []
+    if ext == ".png":
+        if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            return [{"rule": "corrupt_image", "message": "PNG 文件魔数非法", "line": 1}]
+        return []
+    if ext in {".jpg", ".jpeg"}:
+        if not raw.startswith(b"\xff\xd8\xff"):
+            return [{"rule": "corrupt_image", "message": "JPEG 文件魔数非法", "line": 1}]
+        return []
+    office_parts = {
+        ".docx": ("word/document.xml", True),
+        ".xlsx": ("xl/workbook.xml", False),
+        ".pptx": ("ppt/presentation.xml", False),
+    }
+    if ext in office_parts:
+        member, check_text = office_parts[ext]
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                names = set(zf.namelist())
+                if member not in names:
+                    return [{"rule": "corrupt_office_doc", "message": f"{ext} 缺少关键结构 {member}", "line": 1}]
+                if check_text:
+                    with zf.open(member) as mf:
+                        xml_txt = mf.read(5 * 1024 * 1024).decode("utf-8", errors="replace")
+                    if not re.sub(r"<[^>]+>", " ", xml_txt).strip():
+                        return [{"rule": "empty_office_doc", "message": f"{ext} 正文为空", "line": 1}]
+        except (zipfile.BadZipFile, OSError, KeyError):
+            return [{"rule": "corrupt_office_doc", "message": f"{ext} 不是合法的 Office Zip 文档", "line": 1}]
+    return []
+
+
 def _check_single_file(path: Path, cfg: dict) -> dict:
+    if is_secret_like_name(path.name):
+        return {"path": str(path), "size_bytes": 0, "passed": False,
+                "issues": [{"rule": "secret_file_blocked", "message": "拒绝读取疑似凭据/密钥文件（防止交付验货变成密钥探测通道）", "line": 1}]}
     if not path.exists() or not path.is_file():
         return {"path": str(path), "size_bytes": 0, "passed": False, "issues": [{"rule": "missing_file", "message": "文件不存在或不可读", "line": 1}]}
     size = path.stat().st_size
@@ -168,10 +223,15 @@ def _check_single_file(path: Path, cfg: dict) -> dict:
         return {"path": str(path), "size_bytes": 0, "passed": False, "issues": [{"rule": "empty_file", "message": "文件为 0 字节", "line": 1}]}
     if size < cfg["min_bytes"]:
         issues.append({"rule": "file_too_small", "message": f"文件大小 {size}B 小于下限 {cfg['min_bytes']}B", "line": 1})
-    if cfg["max_bytes"] is not None and size > cfg["max_bytes"]:
-        issues.append({"rule": "file_too_large", "message": f"文件大小 {size}B 超过上限 {cfg['max_bytes']}B", "line": 1})
+    cap = cfg["max_bytes"] if cfg["max_bytes"] is not None else 20 * 1024 * 1024
+    if size > cap:
+        issues.append({"rule": "file_too_large", "message": f"文件大小 {size}B 超过上限 {cap}B", "line": 1})
         return {"path": str(path), "size_bytes": size, "passed": False, "issues": issues}
     raw = path.read_bytes()
+    ext = path.suffix.lower()
+    if ext in _BINARY_DELIVERABLE_EXTS:
+        issues.extend(_check_binary_format(path, raw))
+        return {"path": str(path), "size_bytes": size, "passed": not issues, "issues": issues}
     text = raw.decode("utf-8-sig", errors="replace")
     if not text.strip():
         issues.append({"rule": "whitespace_only", "message": "文件仅包含空白字符", "line": 1})
@@ -182,7 +242,6 @@ def _check_single_file(path: Path, cfg: dict) -> dict:
             m = _PLACEHOLDER_RE.search(line)
             if m:
                 issues.append({"rule": "placeholder", "message": f"命中占位符/待办字样: {m.group(0)}", "line": idx})
-    ext = path.suffix.lower()
     if ext == ".json":
         issues.extend(_check_json(text, cfg["require_json_keys"]))
     elif ext in {".csv", ".tsv"}:
@@ -231,7 +290,7 @@ def run_deliverable_check(files: list[str] | None = None, dir_arg: str | None = 
     raw_max = ov.get("max_bytes") if ov.get("max_bytes") is not None else spec.get("max_bytes")
     try:
         min_bytes = int(raw_min)
-        max_bytes = None if raw_max is None else int(raw_max)
+        max_bytes = None if raw_max is None else min(int(raw_max), 100 * 1024 * 1024)
     except (TypeError, ValueError) as exc:
         raise AuditError(f"min_bytes/max_bytes 必须是整数: {exc}") from exc
     cfg = {

@@ -18,8 +18,8 @@ from pathlib import Path
 from .core import (
     AuditError, _instrument_hashes, _norm_rel_path, _target_for_slug, audit_dir, find_secret_matches,
     home_dir, is_secret_like_name, iter_files, load_json, now_iso, read_text, redact_text,
-    resolve_target, safe_join, safe_relative_path, scan_file_secret_rules, sha256_file, sha256_text,
-    slug_ok_or_raise, walk_and_hash, write_json,
+    resolve_target, safe_join, safe_relative_path, safe_subprocess_env, scan_file_secret_rules,
+    sha256_file, sha256_text, slug_ok_or_raise, walk_and_hash, write_json,
 )
 
 
@@ -124,12 +124,12 @@ def cmd_verify(args) -> int:
                             "expected_exit": expect, "when_changed": when, "duration_ms": 0,
                             "note": "变更未触及 when_changed 列出的文件或其下游，选择性回归跳过"})
             continue
-        cwd = base_cwd / st["cwd"] if st.get("cwd") else base_cwd
+        cwd = safe_join(base_cwd, st["cwd"], "verify 步骤 cwd") if st.get("cwd") else base_cwd
         rec = {"name": name, "kind": kind, "cmd": cmd, "expected_exit": expect, "cwd": str(cwd)}
         t1 = time.time()
         try:
             proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=timeout)
+                                  errors="replace", timeout=timeout, env=safe_subprocess_env())
             rec["exit_code"] = proc.returncode
             out_tail, _ = redact_text((proc.stdout or "")[-1500:])
             err_tail, _ = redact_text((proc.stderr or "")[-1500:])

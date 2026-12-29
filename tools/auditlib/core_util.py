@@ -34,16 +34,60 @@ def is_secret_like_name(name: str) -> bool:
 SECRET_RULES = [
     ("private_key_block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")),
     ("private_key_header", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
-    ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("openai_style_key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
-    ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b")),
+    ("stripe_live_key", re.compile(r"\b(?:sk|rk)_live_[0-9A-Za-z]{20,}\b")),
+    ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,})\b")),
+    ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
+    ("npm_token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b")),
+    ("pypi_token", re.compile(r"\bpypi-[A-Za-z0-9_-]{50,}\b")),
     ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("db_uri_credentials", re.compile(r"(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?)://[^/\s:@\"']+:[^/\s@\"']+@[^\s\"']+")),
     ("bearer_token", re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._\-]{12,}")),
     ("generic_assignment", re.compile(
-        r"(?i)\b((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|client[_-]?secret)\s*[:=]\s*[\"']?)([^\s\"',;]{8,})"
+        r"(?i)\b((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?key|password|passwd|client[_-]?secret)\s*[:=]\s*[\"']?)([^\s\"',;]{8,})"
+    )),
+    ("env_token_assignment", re.compile(
+        r"\b((?:TOKEN|SECRET)\s*=\s*[\"']?)([A-Za-z0-9._\-+/=]{8,})(?!\s*\()"
     )),
 ]
+
+_SAFE_ENV_EXACT = {
+    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE",
+    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+    "TEMP", "TMP", "TMPDIR", "LANG", "TERM", "COLORTERM", "TZ",
+    "VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONPATH", "PYTHONHOME",
+    "GOPATH", "GOMODCACHE", "GOCACHE", "GOTOOLCHAIN", "CGO_ENABLED",
+    "CARGO_HOME", "RUSTUP_HOME", "NODE_PATH", "NODE_OPTIONS", "NPM_CONFIG_CACHE",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+    "OS", "AI_AUDIT_HOME",
+}
+_SAFE_ENV_PREFIXES = ("LC_", "XDG_")
+_SENSITIVE_ENV_RE = re.compile(
+    r"(?:KEY|TOKEN|SECRET|PASS|AUTH|CRED|COOKIE|SESSION|PRIVATE|"
+    r"^AWS_|^AZURE_|^GCP_|^GOOGLE_APPLICATION|^GITHUB_|^GH_|"
+    r"^OPENAI_|^ANTHROPIC_|^GEMINI_|^DEEPSEEK_|^MINIMAX_|^NPM_|^PYPI_|^DOCKER_|^HF_)",
+    re.I,
+)
+
+
+def safe_subprocess_env(extra_pass: list[str] | None = None) -> dict[str, str]:
+    """为执行被审项目测试/探针构造最小环境变量白名单，剥离宿主密钥与凭据。"""
+    allow_extra = {str(k).strip().upper() for k in (extra_pass or []) if str(k).strip()}
+    out: dict[str, str] = {}
+    for k, v in os.environ.items():
+        ku = k.upper()
+        if ku in allow_extra:
+            out[k] = v
+            continue
+        if _SENSITIVE_ENV_RE.search(ku):
+            continue
+        if ku in _SAFE_ENV_EXACT or ku.startswith(_SAFE_ENV_PREFIXES):
+            out[k] = v
+    out["PYTHONIOENCODING"] = "utf-8"
+    out["PYTHONDONTWRITEBYTECODE"] = "1"
+    return out
 
 
 def redact_text(text: str) -> tuple[str, int]:
@@ -53,7 +97,7 @@ def redact_text(text: str) -> tuple[str, int]:
         return m.group(1) + "[REDACTED]"
 
     for name, rx in SECRET_RULES:
-        if name in {"bearer_token", "generic_assignment"}:
+        if name in {"bearer_token", "generic_assignment", "env_token_assignment"}:
             text, n = rx.subn(_sub_keep_prefix, text)
         else:
             text, n = rx.subn("[REDACTED]", text)
@@ -116,20 +160,35 @@ def safe_join(root: Path, rel: str, what: str = "路径") -> Path:
 
 
 def scan_file_secret_rules(path: Path) -> list[str]:
-    """扫描文本文件内容中的密钥命中规则（只返回规则名，不返回值）。二进制文件跳过。"""
+    """扫描文本文件内容中的密钥命中规则（只返回规则名，不返回值）。支持 UTF-8/UTF-16/UTF-32 BOM，二进制文件跳过。"""
     rules = set()
     try:
         with path.open("rb") as fh:
             head = fh.read(8192)
-            if b"\x00" in head:
+            enc = None
+            if head.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+                enc = "utf-32"
+            elif head.startswith((b"\xff\xfe", b"\xfe\xff")):
+                enc = "utf-16"
+            elif head.startswith(b"\xef\xbb\xbf"):
+                enc = "utf-8-sig"
+            elif b"\x00" in head:
                 return []
+            else:
+                enc = "utf-8"
             fh.seek(0)
+            if enc in {"utf-16", "utf-32"}:
+                text = fh.read(16 * 1024 * 1024).decode(enc, errors="ignore")
+                for name, rx in SECRET_RULES:
+                    if name not in rules and rx.search(text):
+                        rules.add(name)
+                return sorted(rules)
             carry = "\n"
             while True:
                 chunk = fh.read(1024 * 1024)
                 if not chunk:
                     break
-                text = carry + chunk.decode("utf-8", errors="ignore")
+                text = carry + chunk.decode(enc, errors="ignore")
                 for name, rx in SECRET_RULES:
                     if name not in rules and rx.search(text):
                         rules.add(name)

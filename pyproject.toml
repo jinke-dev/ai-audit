@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-audit"
-version = "2.0.0"
+version = "2.1.0"
 description = "AI 工程审计、防作弊门禁与零基础教学系统：证据驱动的只读审计、AST 防篡改、主人验收与大白话学习引擎"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -33,12 +33,12 @@ dev = ["pytest>=8", "pytest-xdist>=3"]
 [project.scripts]
 auditkit = "auditlib.cli:main"
 ai-audit = "ai_bridge:main"
-ai-audit-mcp = "mcp_server:main"
+ai-audit-mcp = "auditlib.mcp_server:main"
 
 [tool.setuptools]
 package-dir = { "" = "tools" }
 packages = ["auditlib"]
-py-modules = ["auditkit", "ai_bridge", "mcp_server", "mcp_job_worker"]
+py-modules = ["auditkit", "ai_bridge"]
 
 [tool.setuptools.data-files]
 "share/ai-audit/rubric" = ["rubric/rubric.v1.json", "rubric/acceptance.v1.json"]

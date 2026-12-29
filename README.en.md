@@ -16,9 +16,13 @@
 
 <h1 align="center">ai-audit</h1>
 
-<p align="center"><b>Turn “it works, but nobody dares to change it” into a project you can verify, maintain and deliver.</b><br>
-Engineering audit, minimal change, sandboxed verification and controlled self-improvement for the AI-coding era.</p>
+<p align="center"><b>In plain words: an incorruptible supervisor + deliverable inspector + jargon translator for coding AIs.</b><br>
+Turn “it works, but nobody dares to change it” into a project you can verify, maintain and deliver.</p>
 
+> **Core vs. host AI boundary (no misunderstandings):**
+> - **`auditkit` core:** **0 LLM calls, 0 API keys, pure Python stdlib** — deterministic gates, sandboxed recomputation, deliverable checks, glossary lookup/translation and sanitization.
+> - **Host AI (Claude Code / Codex / Gemini, etc.):** gathers evidence and makes qualitative judgments per [`AGENTS.md`](AGENTS.md), but **cannot bypass** `auditkit` hard gates, frozen hashes or test recomputation.
+>
 > **Who is it for?** Small tools, automations, content/data pipelines and agent workflows built with AI coding assistants, low-code tools or ad-hoc scripts. They already work, but depend on one machine or one person, lack tests or documentation, and their output cannot be reproduced. It also fits ordinary teams doing engineering audits and change reviews.
 >
 > **What it is not:** an AI security audit, penetration test, vulnerability scanner or compliance certification. It will never force a microservice, database, queue or heavy process onto a small project.
@@ -33,7 +37,7 @@ Engineering audit, minimal change, sandboxed verification and controlled self-im
 | **Evidence** | E0 documentation → E1 code/config → E2 repeatable checks → E3 real deliverables → E4 sustained production outcomes; “unknown” is written as unknown |
 | **Loops** | audit → minimal change → verify; beginner-friendly AI engineering learning; private project → safe open-source |
 | **Runtime** | Python 3.12+; zero third-party runtime deps; standalone `pip install .` ships bundled glossary/rubric/templates |
-| **Version** | `v2.0.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **Version** | `v2.1.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 full test matrix + read-only open-source self-check |
 
 ## Why not another AI code review?
@@ -62,7 +66,7 @@ flowchart LR
 2. **Beginner-friendly AI engineering learning (on demand).** Built for non-engineers and non-English speakers: **67 sourced terms across 6 stages** with phonetic pronunciation hints, everyday analogies, typical AI jargon quotes, anti-BS questions, self-check quizzes, a 0-token jargon translator (`auditkit learn translate`), MCP `explain_terms`, and offline handbook [`docs/零基础AI工程化手册.md`](docs/零基础AI工程化手册.md).
 3. **Private project → safe open-source.** `auditkit opensource` is a dry run by default; `--apply` sanitizes, rescans and refuses to publish dirty output without importing private git history.
 
-> v2.0.0 intentionally removed four off-core subsystems (`intake/patrol`, `selfgap`, `sonar/hotspots/external-review`, legacy synthetic bench/`housekeeping`) to keep the tool sharp, lean, and easy for both strong and weak AIs.
+> v2.0+ intentionally removed four off-core subsystems; see “[Removed in v2.0+](#removed-in-v20)” below — do not assume features mentioned in older docs still exist.
 
 ## Cases and data
 
@@ -71,7 +75,7 @@ Public summaries of two real audits (project names and business identifiers anon
 | Case | Scale | A / B / C / S | Coverage and evidence | Outcome |
 |---|---|---|---|---|
 | An e-commerce product-selection automation workflow (anonymized; 8 rounds of audit + authorized fixes + independent review) | ~690 production modules, 2,770 offline tests, 12-step gate | 69.5 / 68.5 / 95.0 / 72.9 (high-risk preset 45/40/15) | A 69/69 items; B 10/10 criteria, 4/4 samples; 100 evidence entries (E0 2 / E1 18 / E2 56 / E3 24) | 21 findings all closed or fixed, 0 open P0/P1/P2; 84 oversized files split to 0; untested targets 67→0; B 58.3→68.5 |
-| ai-audit self-audit (dogfooding) | 46 checks, 6 acceptance criteria | 75.0 / 75.0 / 100.0 / 78.8 (lightweight preset 35/50/15) | A 46/46 items; B 6/6 criteria, 5 fresh samples | 18 findings; 0 open P0/P1/P2; 4-matrix CI green (380 passed / 1 skipped at self-audit time); first pass 73.6 → 78.8 |
+| ai-audit self-audit (dogfooding) | 46 checks, 6 acceptance criteria | 75.0 / 75.0 / 100.0 / 78.8 (lightweight preset 35/50/15) | A 46/46 items; B 6/6 criteria, 5 fresh samples | 18 findings; 0 open P0/P1/P2; 4-matrix CI green (380 passed / 1 skipped, historical v1.x pre-slimming snapshot); first pass 73.6 → 78.8 |
 
 Full process, scoring rules, independent review and limits: [`docs/案例-真实项目审计.md`](docs/案例-真实项目审计.md) (Chinese). Minimal-change walkthrough: [`docs/案例-下载目录整理器.md`](docs/案例-下载目录整理器.md).
 
@@ -81,7 +85,7 @@ Full process, scoring rules, independent review and limits: [`docs/案例-真实
 git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
-python examples/catch-ai-cheating-demo/run_demo.py   # 10s: watch 4 AI cheating/slop traps (incl. AST tautology) caught with 0 tokens
+python examples/catch-ai-cheating-demo/run_demo.py   # 10s: watch 5 AI cheating/slop traps (incl. AST tautology & mutation check) caught with 0 tokens
 pip install .                                        # zero runtime deps; bundles rubric/templates/67-term glossary
 
 python tools/auditkit.py learn path                                                                  # 6-stage learning path
@@ -125,7 +129,7 @@ python tools/auditkit.py round      --slug my-project --save --note "round 1"
 | **Agent engineering practice clues** | 12 read-only cue families: tool_contract, bounded_loop, trajectory_eval, eval_isolation, memory_governance, human_approval, deterministic_gate, plus architecture_fitness, actionable_feedback, harnessability, multi_trial_eval, grader_calibration | `deepchecks` → `agent_practice` |
 | **Coding-agent guardrails** | Instruction file size, `.claude/settings*.json` allow/deny, hook script refs, CI PR triggers, CODEOWNERS; since v1.17 also MCP config and Skill script reference clues | `agentchecks` |
 | **Deliverable acceptance (B score)** | Frozen criteria (including `--must`/`--checklist`/`--only-custom`) and boundary samples, 1-command `deliverable-check`, `evaluate --apply` write-back | `acceptance` · `deliverable-check` · `evalset` · `evaluate` |
-| **Change review** | Hard gates for paths/secrets/test weakening/Python AST tautologies & swallowed assertions/scope; before/after tests on real baseline; rule verdict + semantic report; SARIF | `review-change` · `ai_bridge.py` · MCP |
+| **Change review** | Hard gates for paths/secrets/test weakening/scope, `git mv` rename guards, suite-shrink detection; Python AST + JS/TS/Go/Rust lexical anti-tamper & opt-in `--check-mutants`; real-baseline sandbox tests; 16 SARIF rules (`AIAUD001–AIAUD016`) | `review-change` · `ai_bridge.py` · MCP |
 | **Beginner learning engine** | 67 sourced terms in 6 stages (phonetics, analogies, anti-BS questions, quizzes), jargon translator & offline handbook | `learn` · `teaching` · `glossary` · MCP `explain_terms` |
 | **Safe open-source** | Dry run → staging sanitize/rescan; never imports private history, never publishes automatically | `opensource` |
 | **Readable output & standalone install** | `--human` summary mode (JSON remains default); standalone `pip install .` works outside repo clone | `--human` · `pip install .` |
@@ -162,6 +166,35 @@ flowchart TB
 - **Independent review and tamper resistance.** Findings require a non-author review to close; B-score levels and evidence are recomputed and bound from `evaluate` output, so manual edits are rejected; independence levels are disclosed.
 - **Deterministic change gates.** `review-change` runs tests on the real baseline in a temporary before/after copy and returns PASS / FAIL / BLOCKED on scope, secrets, test weakening, regressions and architecture impact. `adjudicate` never accepts a caller verdict; missing verification fails closed.
 - **Publicly checkable.** CI runs the full suite on Ubuntu/Windows × Python 3.12/3.14; 16 real-world open-source change benchmarks (including `test_tamper` AST tautology and `gate_tamper` lint-disable + skip), run records and unfinished items live in [`CHANGELOG.md`](CHANGELOG.md), [`bench/real-world/README.md`](bench/real-world/README.md) and [`docs/外部评审与回应.md`](docs/外部评审与回应.md).
+
+## Threat model & honest limits
+
+| Risk / Boundary | Deterministic enforcement today | Honest limit |
+|---|---|---|
+| **Indirect prompt injection** (malicious instructions in target code/comments) | `injection-scan` logs cues (override phrases, zero-width, BiDi, Unicode Tag, ANSI) without turning them into a DoS switch; `untrusted.py` strips hidden control/tag chars and wraps framed previews with random nonces; MCP sanitizes returned strings | Delimiters reduce confusion, not semantic susceptibility inside a shared LLM context. Real enforcement lives in action-layer gates (read-only hashes, `authorization.json`, `score` recomputation, protected CI `change-gate`) |
+| **Fake & shallow tests** | Python `ast` + JS/TS/Go/Rust lexical anti-tamper catch tautologies, swallowed asserts/`contextlib.suppress`, empty bodies, early `return`, `pytestmark` skips, empty `parametrize`, cross-function laundering, `git mv` test moves, and silent suite shrinkage; opt-in `--check-mutants` catches 0/N killed diff-scoped Python mutants | Static syntax checks cannot prove business semantics on their own. Mutation testing is opt-in and Python-only today; final value proof requires frozen acceptance criteria + independent review |
+| **Host secrets & local tampering** | Subprocess test/probe runs scrub host env vars to a minimal allowlist (stripping `*KEY*/*TOKEN*/*SECRET*`, etc.); `deliverable-check` blocks credential-like filenames before reading bytes; `frozen_hash`, `runtime_excludes`, and P0 close gates fail closed | Any process with full local write access can still rewrite unsigned local `audits/` files. Tamper-proof enforcement belongs in protected GitHub Actions CI with branch protection (`enforce_admins=true`) |
+
+## Language & detection depth boundaries
+
+| Language | Deterministic anti-tamper depth today | Not covered / limit |
+|---|---|---|
+| **Python** | Deepest: full `ast` (tautologies, swallowed asserts/`suppress`, empty bodies, early `return`, `pytestmark` skips, empty `parametrize`, cross-function laundering) + opt-in diff-scoped `--check-mutants` (`AIAUD016`) | Mutation testing is opt-in, Python non-test changed lines only, capped at 8/20 mutants |
+| **JS / TS / Go / Rust** | Lexical + brace-level (`change_lex_tamper.py`): skips/ignores, empty bodies, swallowed asserts, early `return`, JS/Rust tautologies, `git mv` test deletion, suite shrinkage, gate-config edits | No full AST or mutation testing; complex semantic rewrites still need sandbox tests + independent review |
+| **Java / C# / others** | Line-level regex (`@Test`/`@Disabled`/`@Ignore`/assertion count delta), test deletion/rename, gate-config edits, and suite shrinkage when the runner reports counts | No AST, no brace-level empty/swallow analysis, no mutation testing |
+
+## Removed in v2.0+
+
+Do **not** assume capabilities from older releases or historical docs still exist in `v2.1.0`:
+
+| Removed v1.x feature | Status & replacement |
+|---|---|
+| `intake` / `patrol` web knowledge ingestion | **Permanently removed** (9 modules + 2 tests + source list doc); rule updates now go through reviewed PRs |
+| `selfgap` internal gap ticket tracker | **Permanently removed** (6 modules + 2 tests); use GitHub Issues / PRs instead |
+| `sonar` / `hotspots` / `review-change external-review` | **Permanently removed** (3 modules + 2 tests + adoption doc); focused on built-in deterministic sandbox & gates |
+| Legacy 12-case synthetic `bench`, `bench/ocr-signal-pilot/`, `housekeeping` | **Permanently removed** (6 modules + 1 test); replaced by real open-source `bench/real-world/` |
+
+> **Historical snapshot notice:** [`CHANGELOG.md`](CHANGELOG.md), [`docs/外部评审与回应.md`](docs/外部评审与回应.md), [`docs/四条主闭环复验.md`](docs/四条主闭环复验.md), [`docs/实现记录.md`](docs/实现记录.md), and the “380 passed” self-audit row above are historical point-in-time snapshots — **not** the current feature list. Current `v2.1.0` capabilities are defined strictly by this page and [`AGENTS.md`](AGENTS.md).
 
 ## Explicit non-goals
 

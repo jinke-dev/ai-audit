@@ -20,7 +20,7 @@ AI_AUDIT_HOME = TOOL_HOME.resolve()
 
 
 def pick_python_interpreter(preferred: str | None = None) -> str:
-    """挑选一个能独立运行 ai-audit（Python>=3.11）的解释器，优先不依赖 WorkBuddy 内置运行时。"""
+    """挑选一个能独立运行 ai-audit（Python>=3.12）的解释器，优先不依赖宿主内置运行时。"""
     candidates: list[str] = []
     for c in (preferred, os.environ.get("AI_AUDIT_PYTHON")):
         if c and str(c).strip():
@@ -30,6 +30,7 @@ def pick_python_interpreter(preferred: str | None = None) -> str:
         str(Path.home() / "AppData" / "Local" / "Programs" / "Python" / "Python314" / "python.exe"),
         str(Path.home() / "AppData" / "Local" / "Programs" / "Python" / "Python313" / "python.exe"),
         str(Path.home() / "AppData" / "Local" / "Programs" / "Python" / "Python312" / "python.exe"),
+        shutil.which("python3") or "",
         shutil.which("python") or "",
         sys.executable,
     ])

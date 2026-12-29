@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## v2.1.0 — 2026-12-30
+
+**“求仁得仁”终局加固版**：修掉全部经独立深审证实的绕过漏洞、补齐不可信数据隔离与多语言词法防篡改、新增按需 diff 级 Python AST 变异测试，并写明诚实威胁模型边界（零第三方运行时依赖，全部核心模块 `tools/auditlib/*.py` ≤ 399 行）。
+
+### Fixed / Security & Anti-Gaming P0
+- **封死 `git mv` 改名三重绕过**（`change_tamper.py`、`change_review_core.py`、`change_patch.py`）：改名移走测试文件计入 `deleted_test_files`，`scope_violations` 与 `_is_gate_config_file` 同时核对 `old_path` 与 `path`，沙盒打补丁正确删除改名旧文件。
+- **修复死键 `before_status` 与静默套件萎缩**（`change_verify.py`、`change_review_core.py`）：`before` 超时/异常不再误判 `PASS`；持久化 `before_passed_count`/`after_passed_count`/`junit_total`，拦下通过用例骤降或归零的静默萎缩。
+- **补齐 Python AST 防篡改 6 处绕过**（`change_ast_helpers.py`、`change_ast_tamper.py`）：拦截模块级 `pytestmark` 跳过、`if True: return` 提前退出、`with contextlib.suppress(...)` 吞错、跨函数断言洗白（改为逐测试函数净减检测）、空 `@pytest.mark.parametrize(..., [])`、`1 + 1 == 2` / `d[0] == d[0]` / `isinstance(x, object)` 常量折叠永真断言，并支持受限 fuzzy hunk 重建。
+- **子进程最小环境变量白名单**（`core_util.py`、`change_verify.py`、`verification_probe.py`、`verification_verify.py`）：执行被审项目测试/探针时剥离宿主密钥/Token 环境变量；修复 `verification_verify.py` 的 `cwd` 路径穿越。
+- **封死 MCP / 档案 / 交付验货路径穿越与密钥探测**：`mcp_server.py` 强制 `slug_ok_or_raise`；`review_records.py` 校验 `review_id`；`evaluation_binding.py`/`evaluation.py` 强制 `safe_join`；`deliverable_check.py` 读字节前拦截凭据文件名、跳过符号链接并设默认 20MB 上限；`verification_probe.py` 按文件名检测嵌套密钥。
+- **Fail-Closed 完整性护栏**：`freeze_integrity.py` 拒绝删除/清空 `frozen_hash`；`review_gate.py` 无 `review_gate` 时对 P0 缺独立复核关单仍报错；`verification_rollback.py` 读取时重验 `runtime_excludes` 并改用 `fnmatchcase`。
+- **其余 P1 强化**：`change_diff.py` 透明记录未跟踪截断/超大/不可读并硬阻断、普通 `--base` 改用 `git merge-base`；`change_finalize.py` 禁止豁免主动 AST/词法作弊、要求理由 ≥15 字并默认拒绝自审自批；扩展 `SECRET_RULES` 与 UTF-16 BOM 扫描；`opensource` 默认排除 `.opensource.json`、支持子目录 `.gitignore` 并拦截高风险二进制容器（`*.db`/`*.sqlite*`/`*.pkl`/`*.zip` 等）；`deliverable_check.py` 新增 PDF/DOCX/XLSX/PPTX/PNG/JPG 纯标准库结构校验与 CSV 锯齿行检测；`change_tamper.py` 扩展 `action.yml`/`conftest.py`/`Makefile`/`package.json` 闸门检测与文件级 `/* eslint-disable rule */`、`# pyright: ignore`。
+
+### Added / Crack 1 & Crack 2
+- **不可信数据净化与随机 nonce 边界包裹**（`tools/auditlib/untrusted.py`、`injection.py` v2）：清除 ANSI、Unicode Tag（`U+E0000–U+E007F`）、BiDi、零宽与 C0/C1 控制符；为 diff/proposal 生成带 nonce 边界的 `*.framed.txt` 并对 MCP 返回字符串递归净化；`review-change collect` 挂载 `injection_cues`、`sut_mock_cues` 与 `weak_assertion_cues` 非阻断线索。
+- **JS/TS/Go/Rust 词法防篡改**（`tools/auditlib/change_lex_tamper.py`）：修 `await expect` 与单行 Go `if err != nil { t.Fatal(...) }`，不再把 `describe(` 误算为用例，拦空壳、吞错、提前 `return`、永真断言与 `#[cfg(any())]`。
+- **按需 diff 级 Python AST 轻量变异测试**（`tools/auditlib/change_mutate.py`、`--check-mutants`、SARIF `AIAUD016`）：仅变异改动非测试 `.py` 行（默认 8 个上限、忽略编译错误），仅在 `tested >= 2 && killed == 0` 拦下空洞测试；演示脚本 `run_demo.py` 升级为 **5/5 现场抓包**。
+- **CI / 独立打包 / 教学修复**：`action.yml` 使用 `--home "$RUNNER_TEMP/ai-audit-home"` 与跨平台 `PY_BIN`；`pyproject.toml` 将 `ai-audit-mcp` 收敛进 `auditlib.mcp_server:main` 与 `auditlib.mcp_job_worker`；`home_dir()` 始终尊重 `AI_AUDIT_HOME`；`learn translate` 支持英文复数与 `-ing` 词干匹配、`--file` 禁读凭据文件并限 500KB；清理 README/SKILL/PROJECT 残留旧文案并补充「威胁模型与诚实边界」。
+
 ## v2.0.0 — 2026-12-30
 
 **减法瘦身 + 加法拉满 + 零基础 AI 工程化教学引擎大升级**（含破坏性精简，故升主版本 `2.0.0`）：

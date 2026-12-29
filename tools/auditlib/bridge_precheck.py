@@ -8,7 +8,7 @@ import argparse
 import os
 from pathlib import Path
 
-from .core import _active_flags, home_dir, load_json, now_iso, resolve_target, write_json
+from .core import _active_flags, home_dir, load_json, now_iso, resolve_asset, resolve_target, write_json
 from .audit_scan import cmd_scan
 from .audit_profile import cmd_flags
 from .audit_graph import cmd_graph, cmd_checks
@@ -161,8 +161,16 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
             "cues": cues,
             "note": "本预检只做确定性静态检查，不直接给 A/B/C/S 分数；完整评分需按 AGENTS.md 流程取证评级并经 score/validate",
             "next": {
-                "review_change_cmd": f"python \"{AI_AUDIT_HOME / 'tools' / 'ai_bridge.py'}\" review-change collect --target \"{target}\"",
-                "full_audit_ref": f"{AI_AUDIT_HOME / 'AGENTS.md'}",
+                "review_change_cmd": (
+                    f"python \"{AI_AUDIT_HOME / 'tools' / 'ai_bridge.py'}\" review-change collect --target \"{target}\""
+                    if (AI_AUDIT_HOME / "tools" / "ai_bridge.py").is_file()
+                    else f"ai-audit review-change collect --target \"{target}\""
+                ),
+                "full_audit_ref": str(
+                    (AI_AUDIT_HOME / "AGENTS.md")
+                    if (AI_AUDIT_HOME / "AGENTS.md").is_file()
+                    else (resolve_asset(home, "AGENTS.md"))
+                ),
             },
         }
         write_json(adir / "precheck.json", summary)

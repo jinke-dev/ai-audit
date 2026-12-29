@@ -21,7 +21,7 @@ from .core import (
     resolve_target, safe_join, safe_relative_path, scan_file_secret_rules, sha256_file, sha256_text,
     slug_ok_or_raise, walk_and_hash, write_json,
 )
-from .verification_auth import _backup_tag_or_raise, _manifest_path, _path_allowed, _validate_rule_path  # noqa: F401
+from .verification_auth import _backup_tag_or_raise, _manifest_path, _path_allowed, _runtime_exclude_problem, _validate_rule_path  # noqa: F401
 from .scope_hints import _classify_ignored_source_like, _suggest_excludes  # noqa: F401
 
 
@@ -66,6 +66,21 @@ def _authorization_state(adir: Path, slug: str) -> tuple[dict | None, list[str],
     exp_err = _authorization_expiry_error(auth.get("expires_at"))
     if exp_err:
         problems.append(exp_err)
+    raw_rx = auth.get("runtime_excludes")
+    if raw_rx is not None:
+        if not isinstance(raw_rx, list) or any(not isinstance(x, str) for x in raw_rx):
+            problems.append("authorization.json 的 runtime_excludes 必须是字符串数组")
+        else:
+            for x in raw_rx:
+                if not x.strip():
+                    continue
+                try:
+                    norm_x = _validate_rule_path(x)
+                    prob = _runtime_exclude_problem(norm_x, rules)
+                    if prob:
+                        problems.append(prob)
+                except AuditError as exc:
+                    problems.append(f"授权 runtime_excludes 非法: {exc}")
     return auth, rules, problems
 
 
@@ -282,11 +297,11 @@ def _authorization_expiry_error(exp) -> str | None:
 
 
 def _scope_excluded(rel: str, adir_rel: str | None, patterns: list[str]) -> bool:
-    """判断相对路径是否属于工具自身档案目录或显式排除规则（fnmatch 大小写敏感）。"""
+    """判断相对路径是否属于工具自身档案目录或显式排除规则（fnmatchcase 大小写敏感）。"""
     rel = rel.replace("\\", "/")
     if adir_rel and (rel == adir_rel or rel.startswith(adir_rel + "/")):
         return True
-    return any(fnmatch.fnmatch(rel, pat.replace("\\", "/")) for pat in patterns)
+    return any(fnmatch.fnmatchcase(rel, pat.replace("\\", "/")) for pat in patterns)
 
 
 def _compute_scope_report(adir: Path, slug: str, target_arg: str | None = None,
@@ -319,7 +334,16 @@ def _compute_scope_report(adir: Path, slug: str, target_arg: str | None = None,
         raw_rx = []
     if not isinstance(raw_rx, list) or any(not isinstance(x, str) for x in raw_rx):
         raise AuditError("authorization.json 的 runtime_excludes 必须是字符串数组")
-    auth_runtime_excludes = [p.strip() for p in raw_rx if p.strip()]
+    rules = auth.get("allowed_paths") or []
+    auth_runtime_excludes = []
+    for p in raw_rx:
+        if not p.strip():
+            continue
+        norm_p = _validate_rule_path(p)
+        prob = _runtime_exclude_problem(norm_p, rules)
+        if prob:
+            raise AuditError(f"authorization.json 的 runtime_excludes 校验失败（拒绝绕过）: {prob}")
+        auth_runtime_excludes.append(norm_p)
     patterns = explicit_patterns + [p for p in auth_runtime_excludes if p not in explicit_patterns]
 
     all_keys = sorted(set(old_all) | set(cur_all))
@@ -334,7 +358,6 @@ def _compute_scope_report(adir: Path, slug: str, target_arg: str | None = None,
     removed = sorted(set(old) - set(new))
     modified = sorted(r for r in (set(new) & set(old)) if new[r] != old[r])
     changed = sorted(set(added) | set(removed) | set(modified))
-    rules = auth.get("allowed_paths") or []
     violations = [r for r in changed if not _path_allowed(r, rules)]
     within = len(violations) == 0
     return {

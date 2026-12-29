@@ -15,8 +15,11 @@
     "tests/test_agentchecks.py::generic_assignment",
     "tests/test_agentchecks.py::openai_style_key",
     "tests/test_auditkit.py::openai_style_key",
+    "tests/test_opensource.py::env_token_assignment",
     "tests/test_residual_fixes.py::generic_assignment",
     "tests/test_residual_fixes.py::openai_style_key",
+    "tests/test_self_optimization_v117.py::db_uri_credentials",
+    "tests/test_v2_v4.py::env_token_assignment",
     "tests/test_v2_v4.py::openai_style_key",
     "tests/test_v2_v4.py::private_key_header"
   ]

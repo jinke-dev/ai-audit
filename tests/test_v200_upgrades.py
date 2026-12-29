@@ -128,10 +128,10 @@ class AstAntiTamperingTests(unittest.TestCase):
         self.assertEqual(hard_blockers_for_approve(rec), [])
 
     def test_ast_works_against_clean_before_baseline_diff(self):
-        old_txt = "def test_x():\n    assert 1 + 1 == 2\n"
+        old_txt = "def test_x():\n    assert add(1, 1) == 2\n"
         new_txt = "def test_x():\n    assert 1 == 1\n"
         _write(self.repo / "tests" / "test_b.py", old_txt)
-        diff = "--- a/tests/test_b.py\n+++ b/tests/test_b.py\n@@ -1,2 +1,2 @@\n def test_x():\n-    assert 1 + 1 == 2\n+    assert 1 == 1\n"
+        diff = "--- a/tests/test_b.py\n+++ b/tests/test_b.py\n@@ -1,2 +1,2 @@\n def test_x():\n-    assert add(1, 1) == 2\n+    assert 1 == 1\n"
         f = parse_unified_diff(diff)["files"][0]
         res = analyze_python_test_tampering(f, base_dir=self.repo)
         self.assertIsNotNone(res)

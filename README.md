@@ -16,9 +16,13 @@
 
 <h1 align="center">ai-audit</h1>
 
-<p align="center"><b>把“能用但没人敢改”的项目，变成可验证、可接手、可交付的工程资产。</b><br>
-面向 AI 编程时代的工程审计、最小必要改造、沙盒验证与受控知识更新。</p>
+<p align="center"><b>一句话说人话：给干活 AI 套上的铁面监理 + 验货员 + 黑话翻译官。</b><br>
+把“能用但没人敢改”的项目，变成可验证、可接手、可交付的工程资产。</p>
 
+> **先划清职责边界（避免误解）：**
+> - **`auditkit` 本体**：**0 模型调用、0 API Key、纯 Python 标准库**，只做确定性门禁、沙盒复算、交付验货、词库翻译与脱敏复扫。
+> - **宿主 AI（Claude Code / Codex / Gemini 等）**：按 [`AGENTS.md`](AGENTS.md) 取证并做定性判断，但**绕不过** `auditkit` 的硬门禁、冻结哈希与测试复算。
+>
 > **它是给谁用的？** 用 AI 编程助手、低代码或脚本快速做出来、确实在跑，但缺测试、缺说明、依赖某台机器、产出不可复验的项目。也适合正常团队做工程审计与改动评审。
 >
 > **它不是什么？** 不是 AI 安全审计、渗透测试、漏洞扫描或合规认证；也不会要求你把小工具改造成微服务、数据库、队列或大系统。
@@ -33,7 +37,7 @@
 | **证据** | E0 文档声明 → E1 代码/配置 → E2 可重复测试/静态检查 → E3 真实产出 → E4 持续业务效果；没证据写未验证 |
 | **主闭环** | 审计 → 最小改造 → 验证；零基础 AI 工程化大白话教学；私有项目 → 安全开源 |
 | **运行环境** | Python 3.12+；核心确定性工具仅用标准库（支持 `pip install .` 独立安装，随包自带词表/模板/rubric） |
-| **当前版本** | `v2.0.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **当前版本** | `v2.1.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 四矩阵全量测试 + 开源发布只读自检 |
 
 ## 为什么不是“又一个 AI code review”？
@@ -62,7 +66,7 @@ flowchart LR
 2. **零基础 AI 工程化教学（按需）**：专为不懂英语、不懂编程、不懂工程化的普通人打造——内置 **6 阶段 67 词**大白话词表（中文谐音 + 生活类比 + AI 常见原话 + **反忽悠灵魂反问** + 随堂自测 + 一手权威出处），支持学习路线、查词精讲、**AI 黑话实时翻译机**（`auditkit learn translate`）与离线手册 [`docs/零基础AI工程化手册.md`](docs/零基础AI工程化手册.md)。普通审计默认不主动开课，需要时随时调。
 3. **私有项目 → 安全开源**：`auditkit opensource` 默认只读演练，`--apply` 才在全新 staging 目录做敏感信息/本地路径扫描、脱敏、LICENSE/README/`.gitignore` 整理与复扫；不导入私有 git 历史，复扫不通过就清掉输出。
 
-> v2.0.0 主动切除了 4 块偏离主线的冗余支线（`intake/patrol`、`selfgap`、`sonar/hotspots/external-review`、老合成基准/`housekeeping`），把工具瘦身回锋利聚焦的核心裁判。
+> v2.0+ 主动切除了 4 块偏离主线的冗余支线；完整清单见下方「[已从 v2.0+ 永久移除的旧功能](#已从-v20-永久移除的旧功能)」，请勿把旧文档能力当成现行功能。
 
 ## 案例与数据
 
@@ -71,7 +75,7 @@ flowchart LR
 | 案例 | 规模 | A / B / C / S | 覆盖与证据 | 主要结果 |
 |---|---|---|---|---|
 | 某电商选品自动化工作流（匿名；8 轮审计 + 授权修复 + 独立复核） | 约 690 个生产模块、2,770 条离线测试、12 步门禁 | 69.5 / 68.5 / 95.0 / 72.9（高风险预设 45/40/15） | A 69/69 项；B 10/10 准则、4/4 样本；100 条证据（E0 2 / E1 18 / E2 56 / E3 24） | 21 条发现全部关闭或修复，开放 P0/P1/P2 = 0；84 个超大文件拆到 0；无关联测试目标 67→0；B 58.3→68.5 |
-| ai-audit 自审（dogfooding） | 46 项检查、6 条验收准则 | 75.0 / 75.0 / 100.0 / 78.8（轻量工具预设 35/50/15） | A 46/46 项；B 6/6 准则、5 个新鲜样本 | 18 条发现；开放 P0/P1/P2 = 0；CI 四矩阵通过（2026-12-23 自审时 380 通过 / 1 跳过）；首轮 73.6 → 78.8 |
+| ai-audit 自审（dogfooding） | 46 项检查、6 条验收准则 | 75.0 / 75.0 / 100.0 / 78.8（轻量工具预设 35/50/15） | A 46/46 项；B 6/6 准则、5 个新鲜样本 | 18 条发现；开放 P0/P1/P2 = 0；CI 四矩阵通过（2026-12-23 历史 v1.x 减法前快照：380 通过 / 1 跳过）；首轮 73.6 → 78.8 |
 
 完整过程、评分口径、独立复核与「未验证 / 未做到」的边界：[`docs/案例-真实项目审计.md`](docs/案例-真实项目审计.md)。最小改造样板（32 行脚本 → 74 行 + 4 条测试、零第三方依赖）见 [`docs/案例-下载目录整理器.md`](docs/案例-下载目录整理器.md)。
 
@@ -81,7 +85,7 @@ flowchart LR
 git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
-python examples/catch-ai-cheating-demo/run_demo.py   # 10 秒看 4 个 AI 翻车陷阱（含 AST 假断言/吞错）被 0 Token 当场抓包
+python examples/catch-ai-cheating-demo/run_demo.py   # 10 秒看 5 个 AI 翻车陷阱（含 AST 假断言/吞错/变异测试抓空洞测试）当场抓包
 pip install .                                        # 零第三方运行时依赖，随包自带 rubric/模板/67 词表，任意目录开箱即用
 
 python tools/auditkit.py learn path                                                                                     # 零基础 6 阶段学习路线
@@ -125,7 +129,7 @@ python tools/auditkit.py round      --slug my-project --save --note "首轮审�
 | **Agent 工程实践线索** | 12 类只读线索：tool_contract、bounded_loop、trajectory_eval、eval_isolation、memory_governance、human_approval、deterministic_gate，以及 architecture_fitness、actionable_feedback、harnessability、multi_trial_eval、grader_calibration | `deepchecks` → `agent_practice` |
 | **编码 Agent 护栏** | 指令文件体积、`.claude/settings*.json` allow/deny、hooks 脚本引用、CI PR 触发、CODEOWNERS；v1.17 起含 MCP 配置与 Skill 脚本引用只读线索 | `agentchecks` |
 | **产出验收（B 类）** | 冻结准则（含 `--must`/`--checklist`/`--only-custom`）与边界样本、`deliverable-check` 一键确定性验货、`evaluate --apply` 绑定回写 | `acceptance` · `deliverable-check` · `evalset` · `evaluate` |
-| **改动评审** | 路径/密钥/测试削弱/Python AST 假断言与吞错/越界硬门禁；临时副本真基线 before/after 测试；规则裁决与语义定稿；SARIF 输出 | `review-change` · `ai_bridge.py` · MCP |
+| **改动评审** | 路径/密钥/测试削弱/越界、`git mv` 重命名守卫、测试套件萎缩检测；Python AST + JS/TS/Go/Rust 词法防篡改与可选 `--check-mutants` 变异测试；临时副本真基线 before/after 测试；16 条 SARIF 规则（`AIAUD001–AIAUD016`） | `review-change` · `ai_bridge.py` · MCP |
 | **零基础教学引擎** | 6 阶段 67 词（谐音/类比/AI 原话/反忽悠反问/自测/一手出处）；黑话实时翻译机与离线手册 | `learn` · `teaching` · `glossary` · MCP `explain_terms` |
 | **安全开源** | 只读演练 → staging 清洗/脱敏/复扫；不导入私有历史、不自动发布 | `opensource` |
 | **人类可读 & 独立安装** | `--human` 输出中文一屏摘要（默认 JSON 不变）；`pip install .` 脱离源码仓开箱即用 | `--human` · `pip install .` |
@@ -162,6 +166,35 @@ flowchart TB
 - **独立复核与反手改**：findings 关单必须非作者复核；B 类产出等级/证据由 `evaluate` 原始结果复算并绑定，手改会被拒绝；独立性分档如实披露。
 - **确定性改动门禁**：`review-change` 在临时 before/after 副本里用真基线跑测试，按路径/密钥/测试削弱/回归/架构冲击给出 PASS / FAIL / BLOCKED；`adjudicate` 不接收调用方 verdict，未验证或命令没跑出测试时 fail-closed。
 - **公开可核验**：CI 在 Ubuntu/Windows × Python 3.12/3.14 四矩阵运行全量测试；16 个真实开源改动基准（含 `test_tamper` AST 假断言与 `gate_tamper` 闸门屏蔽）、公开运行记录与未完成项见 [`CHANGELOG.md`](CHANGELOG.md)、[`bench/real-world/README.md`](bench/real-world/README.md)、[`docs/外部评审与回应.md`](docs/外部评审与回应.md)。
+
+## 威胁模型与诚实边界
+
+| 风险 / 能力边界 | 现行硬防线（确定性代码层） | 坦白承认的上限 |
+|---|---|---|
+| **间接提示注入**（被审代码/注释藏恶意指令） | `injection-scan` 检出覆盖指令/零宽/BiDi/Unicode Tag/ANSI（只告警不阻断，防一键 DoS）；`untrusted.py` 清理隐写控制符并用随机 nonce 包裹 diff/proposal 摘要与 MCP 返回文本 | 只要大模型在同一上下文读取代码，分隔符不能提供 100% 语义免疫；真正硬隔离靠只读哈希、白名单、`score` 复算与受保护 CI `change-gate` |
+| **假测试与语义敷衍** | Python `ast` + JS/TS/Go/Rust 词法防篡改拦永真断言、吞错/`suppress`、空壳、提前 `return`、模块级 `pytestmark` 跳过、空 `parametrize`、跨函数断言洗白与套件萎缩；可选 `--check-mutants` 抓 diff 级 0/N 杀死 | 静态 syntax/AST 无法单靠语法判定所有业务语义；`--check-mutants` 目前仅覆盖 Python 非测试改动行且默认按需启用；最终“有没有验到真价值”仍靠冻结验收 + 独立复核 |
+| **宿主凭据与本地篡改** | 子进程测试/探针仅透传最小环境变量白名单（剥离 `*KEY*/*TOKEN*/*SECRET*` 等）；`deliverable-check` 拒绝探测疑似凭据文件；`frozen_hash`/`runtime_excludes`/P0 关单均 fail-closed | 本机拥有写权限的宿主 AI 仍可能离线重算本地 JSON；**防篡改终极边界必须放在受保护的 GitHub Actions CI + 分支保护（`enforce_admins=true`）** |
+
+## 语言与检测深度边界
+
+| 语言 | 测试防篡改与检测深度（确定性代码层） | 未覆盖 / 限制 |
+|---|---|---|
+| **Python** | 最深：完整 `ast`（永真断言、吞错/`suppress`、空壳、提前 `return`、模块级 `pytestmark`、空 `parametrize`、跨函数断言洗白）+ 可选 `--check-mutants` diff 级变异测试（`AIAUD016`） | 变异测试默认按需开启，仅覆盖非测试 `.py` 改动行，上限 8/20 个变异体 |
+| **JS / TS / Go / Rust** | 词法 + 花括号级（`change_lex_tamper.py`）：`skip`/忽略标记、空函数体、吞错、提前 `return`、JS/Rust 常见永真断言、`git mv` 删除测试与套件萎缩、闸门配置改动 | 无完整 AST 与变异测试；复杂语义重写仍需沙盒测试与人工/独立复核 |
+| **Java / C# 等其他语言** | 行级正则匹配（`@Test`/`@Disabled`/`@Ignore`/断言计数增减）、测试文件删改重命名、闸门配置与（若测试器输出计数时的）套件萎缩检测 | 无 AST、无花括号级空壳/吞错分析、无变异测试 |
+
+## 已从 v2.0+ 永久移除的旧功能
+
+切勿把旧版本或历史文档里的能力想成 `v2.1.0` 必然还有：
+
+| 已移除功能（v1.x） | 现状与替代方案 |
+|---|---|
+| `intake` / `patrol` 联网知识摄入与巡检 | **永久移除**（9 模块 + 2 测试 + 清单文档）；规则更新改由人工提交 PR 审核 |
+| `selfgap` 内部缺口工单系统 | **永久移除**（6 模块 + 2 测试）；改用 GitHub Issue / PR 追踪自身缺陷 |
+| `sonar` / `hotspots` / `review-change external-review` | **永久移除**（3 模块 + 2 测试 + 竞品首版文档）；专注自有确定性沙盒与门禁 |
+| 老合成 12 场景 `bench`、`bench/ocr-signal-pilot/`、`housekeeping` | **永久移除**（6 模块 + 1 测试）；基准已收敛为真实开源改动 `bench/real-world/` |
+
+> **历史快照声明**：[`CHANGELOG.md`](CHANGELOG.md)、[`docs/外部评审与回应.md`](docs/外部评审与回应.md)、[`docs/四条主闭环复验.md`](docs/四条主闭环复验.md)、[`docs/实现记录.md`](docs/实现记录.md) 以及上表「380 通过」自审记录均属对应版本的历史快照，**不代表现行功能清单**。`v2.1.0` 现行能力严格以本页与 [`AGENTS.md`](AGENTS.md) 为准。
 
 ## 明确不做什么
 

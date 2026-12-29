@@ -222,6 +222,8 @@ def apply_unified_diff_to_tree(root: Path, diff_text: str, reverse: bool = False
         fuzz_hunks.extend(fr)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(patched.encode("utf-8"))
+        if old_rel != rel and src != dst and src.exists():
+            src.unlink()
         changed.append(rel)
 
     return {"applied_files": changed, "applied_count": len(changed), "binary_skipped": skipped_binary,

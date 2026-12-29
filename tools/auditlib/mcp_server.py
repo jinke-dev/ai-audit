@@ -13,7 +13,8 @@ import io
 import json
 from pathlib import Path
 
-from .core import AuditError, VERSION, load_json
+from .core import AuditError, VERSION, load_json, slug_ok_or_raise
+from .untrusted import UNTRUSTED_DATA_NOTICE, neutralize_untrusted_text
 from .bridge_common import AI_AUDIT_HOME, load_registry
 from .bridge_precheck import run_precheck
 from .change_review_core import (
@@ -24,176 +25,15 @@ from .change_adjudicate import adjudicate_change_review
 from .deliverable_check import run_deliverable_check
 from .learn import build_quiz, get_learning_path, lookup_term, translate_jargon
 from .mcp_jobs import read_job, start_verify_job
+from .mcp_tools import TOOLS
 
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 DEFAULT_PROTOCOL = "2024-11-05"
 
-TOOLS = [
-    {
-        "name": "precheck",
-        "description": "对指定项目做秒级确定性预检（扫描、flags、模块规模/上帝文件/超400行、循环依赖、JSON 合法性、密钥模式、交付索引）。不写目标项目目录，审计产物写入 ai-audit 自身 audits/<slug>/。0 模型 Token。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": {"type": "string", "description": "被审项目绝对路径（强烈建议显式传入，不传则用服务端 cwd）"},
-                "slug": {"type": "string", "description": "可选档案标识；不传按目录名+路径哈希自动生成"},
-            },
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "项目秒级确定性预检", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
-    },
-    {
-        "name": "review_change_collect",
-        "description": "采集并确定性检查一个改动（不传来源参数时默认抓目标 git 工作区未提交改动与未跟踪新文件）：路径穿越、allowed_paths 越界、新增行密钥、依赖变更、测试缺口、受影响测试，给出 hard_blockers。纯静态不执行测试。语义判定随后由调用方 AI 结合代码上下文完成。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": {"type": "string", "description": "目标项目绝对路径（不传用服务端 cwd，建议显式传）"},
-                "slug": {"type": "string"},
-                "diff_file": {"type": "string", "description": "unified diff / .patch 文件路径（四选一）"},
-                "staged": {"type": "boolean", "description": "仅审已 git add 的暂存区改动"},
-                "base": {"type": "string", "description": "与某 git 引用比较（git diff <base>）"},
-                "proposal_file": {"type": "string", "description": "未写代码的方案说明文件路径（四选一）"},
-                "goal": {"type": "string", "description": "声明的本次改动目的（用于合理性对齐）"},
-                "allowed_paths": {"type": "array", "items": {"type": "string"}, "description": "声明允许修改的路径前缀或通配模式"},
-                "allow_gate_config": {"type": "boolean", "description": "是否显式允许本次改动修改 CI/linter/测试闸门配置（默认 false 硬阻断）"},
-            },
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "改动确定性检查采集", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
-    },
-    {
-        "name": "get_review_summary",
-        "description": "只读查询已有结果：传 cr_id 返回该次改动评审（含 verify 与 final 判定）；传 slug/target 返回 precheck 摘要与最近改动评审列表；都不传时列出已登记的目标项目。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "cr_id": {"type": "string"},
-                "slug": {"type": "string"},
-                "target": {"type": "string"},
-                "full": {"type": "boolean", "description": "true 时返回 cr_id 完整 JSON（默认精简摘要）"},
-            },
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "查询审计与改动评审摘要", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
-    },
-    {
-        "name": "review_change_adjudicate",
-        "description": "纯规则裁决一个已 collect（diff 模式还应先完成 start_change_verify）的改动评审：不接受调用方 verdict，由脚本按硬门禁 + 沙盒回归给出 PASS/FAIL/BLOCKED（写盘 rec.rule_verdict 并返回）。未跑沙盒测试或套件本身未全绿一律 BLOCKED，不默认放行。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"cr_id": {"type": "string"}, "slug": {"type": "string"}},
-            "required": ["cr_id"],
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "改动评审纯规则裁决", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
-    },
-    {
-        "name": "review_change_finalize",
-        "description": "落盘语义裁判结论（finalize）：调用方阅读代码后提交 verdict 与 assessment；工具仍强制拦截硬门禁未决、P0/P1 发现与 approve 冲突等。用户拒绝硬门禁时不得用本工具绕过；MCP 终于有正式交裁判结果的接口，不再只靠口头转述。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "cr_id": {"type": "string"},
-                "slug": {"type": "string"},
-                "verdict": {"type": "string", "enum": ["approve", "revise", "reject", "insufficient_evidence"]},
-                "assessment": {
-                    "type": "object",
-                    "description": "裁判意见：{reviewer?, notes(必填), findings:[{title,priority,detail,file,evidence,...}], recommendation?, simpler_alternative?, test_changes_justification?}",
-                    "required": ["notes"],
-                    "properties": {
-                        "reviewer": {"type": "string"}, "notes": {"type": "string"},
-                        "findings": {"type": "array", "items": {"type": "object"}},
-                        "recommendation": {"type": "string"}, "simpler_alternative": {"type": "string"},
-                        "minimal_change_opinion": {"type": "string"},
-                        "test_changes_justification": {"type": "string"},
-                        "gate_changes_justification": {"type": "string"},
-                    },
-                },
-                "reviewer": {"type": "string", "description": "裁判者标识（缺省取 assessment.reviewer）"},
-            },
-            "required": ["cr_id", "verdict", "assessment"],
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "改动评审语义定稿", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
-    },
-    {
-        "name": "start_change_verify",
-        "description": "异步启动沙盒回归测试（后台工作进程在系统临时目录 before/after 两份副本分别跑 command 并对比新增失败测试与新增上帝文件/循环依赖；立即返回 job_id 不阻塞会话，跑完自动删除副本、不碰目标项目）。强制要求 approved_by：调用前必须已获得用户对这条确切 command 的明确同意（在对话回复中向用户展示该命令与临时副本隔离说明即可，无需额外工具往返）。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "cr_id": {"type": "string", "description": "review_change_collect 返回的 cr_id"},
-                "command": {"type": "string", "description": "要执行的测试/验证命令（按参数拆分不经 shell）"},
-                "approved_by": {"type": "string", "description": "明确同意这条确切命令的用户/角色标识（非空，必填）"},
-                "slug": {"type": "string"},
-                "timeout": {"type": "integer", "minimum": 5, "maximum": 1200, "default": 180},
-                "baseline_dir": {"type": "string", "description": "可选：显式指定改动前基线目录（非 git 项目推荐）"},
-                "baseline_ref": {"type": "string", "description": "可选：git 项目基线 ref/commit（默认 HEAD 或 --base）"},
-                "check_new_tests_fail": {"type": "boolean", "description": "可选：TDD 红灯校验（将测试改动单独打到旧基线上运行，确认新测试会失败）"},
-            },
-            "required": ["cr_id", "command", "approved_by"],
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "后台启动改动沙盒回归", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
-    },
-    {
-        "name": "poll_job",
-        "description": "只读查询 start_change_verify 的后台任务状态：status 为 queued/running/done/completed_with_findings/failed。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"job_id": {"type": "string"}},
-            "required": ["job_id"],
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "查询后台任务进度", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
-    },
-    {
-        "name": "deliverable_check",
-        "description": "确定性交付物一键验货（0 模型 Token，只读）：拦截空文件、占位符（TODO/TBD/待补充等）、Markdown 空章节、损坏或空 JSON/CSV/HTML、缺失必备文本/键/列与疑似密钥泄漏。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "files": {"type": "array", "items": {"type": "string"}},
-                "dir": {"type": "string"},
-                "spec": {"type": "string"},
-                "require_text": {"type": "array", "items": {"type": "string"}},
-                "forbid_text": {"type": "array", "items": {"type": "string"}},
-                "require_json_keys": {"type": "array", "items": {"type": "string"}},
-                "require_csv_columns": {"type": "array", "items": {"type": "string"}},
-                "check_local_links": {"type": "boolean"},
-                "slug": {"type": "string"},
-            },
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "确定性交付物一键验货", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
-    },
-    {
-        "name": "explain_terms",
-        "description": "零基础 AI 工程化大白话教学（0 Token，只读）：查学习路线（path）、精讲术语（term，含中文谐音/生活类比/反忽悠反问/一手出处）、翻译一段 AI 原话里的黑话（translate）或抽随堂测验（quiz）。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "enum": ["path", "term", "translate", "quiz"]},
-                "query": {"type": "string", "description": "action=term 时必填（如 Git / 幻觉 / T020）"},
-                "text": {"type": "string", "description": "action=translate 时必填（粘贴 AI 回复或报错）"},
-                "stage": {"type": "integer", "minimum": 1, "maximum": 6},
-                "level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]},
-                "count": {"type": "integer", "minimum": 1, "maximum": 20},
-                "seed": {"type": "integer"},
-                "show_answers": {"type": "boolean"},
-            },
-            "required": ["action"],
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "零基础 AI 工程化大白话讲解与黑话翻译", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
-    },
-]
-
 
 def _resolve_slug_for_target(home: Path, slug_arg: str | None, target_arg: str | None) -> str:
     if slug_arg:
-        return slug_arg
+        return slug_ok_or_raise(str(slug_arg))
     if target_arg:
         from .bridge_common import norm_path_key, resolve_workspace_target
         tkey = norm_path_key(resolve_workspace_target(target_arg))
@@ -248,10 +88,16 @@ def call_tool(name: str, arguments: dict, home: Path) -> dict:
         return {"count": len(items), "targets": [{k: t.get(k) for k in ("slug", "target", "last_seen_at")} for t in items[:50]]}
 
     if name == "start_change_verify":
+        raw_to = 180 if args.get("timeout") is None else args.get("timeout")
+        raw_mm = 8 if args.get("max_mutants") is None else args.get("max_mutants")
+        if isinstance(raw_to, bool) or not isinstance(raw_to, int) or isinstance(raw_mm, bool) or not isinstance(raw_mm, int):
+            raise AuditError("start_change_verify 的 timeout/max_mutants 必须是整数")
         return start_verify_job(home, args.get("cr_id"), args.get("command"), args.get("approved_by"),
-                                slug=args.get("slug"), timeout=int(args.get("timeout") or 180),
+                                slug=args.get("slug"), timeout=raw_to,
                                 baseline_dir=args.get("baseline_dir"), baseline_ref=args.get("baseline_ref"),
-                                check_new_tests_fail=bool(args.get("check_new_tests_fail")))
+                                check_new_tests_fail=bool(args.get("check_new_tests_fail")),
+                                check_mutants=bool(args.get("check_mutants")),
+                                max_mutants=raw_mm)
     if name == "review_change_adjudicate":
         slug, _ = resolve_cr_location(home, args.get("cr_id"), args.get("slug"))
         return adjudicate_change_review(home, slug, args.get("cr_id"))
@@ -292,6 +138,16 @@ def call_tool(name: str, arguments: dict, home: Path) -> dict:
     raise AuditError(f"未知 MCP 工具: {name}")
 
 
+def _sanitize_payload(obj):
+    if isinstance(obj, str):
+        return neutralize_untrusted_text(obj)[0]
+    if isinstance(obj, list):
+        return [_sanitize_payload(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _sanitize_payload(v) for k, v in obj.items()}
+    return obj
+
+
 def handle_message(msg, home: Path) -> dict | None:
     if not isinstance(msg, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
@@ -309,7 +165,7 @@ def handle_message(msg, home: Path) -> dict | None:
                 "protocolVersion": proto,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "ai-audit", "version": VERSION},
-                "instructions": "跨工作区审计工具：precheck 秒级预检；review_change_collect 改动确定性检查；长耗时测试用 start_change_verify（须先有用户 approved_by）+ poll_job；review_change_adjudicate 纯规则裁决（未验证=BLOCKED）；review_change_finalize 落盘语义结论；所有评审结论均非修改代码的自动授权。",
+                "instructions": "跨工作区审计工具：precheck 秒级预检；review_change_collect 改动确定性检查；长耗时测试用 start_change_verify（须先有用户 approved_by）+ poll_job；review_change_adjudicate 纯规则裁决（未验证=BLOCKED）；review_change_finalize 落盘语义结论；所有评审结论均非修改代码的自动授权。" + UNTRUSTED_DATA_NOTICE,
             }
         elif method == "ping":
             result = {}
@@ -322,7 +178,7 @@ def handle_message(msg, home: Path) -> dict | None:
             try:
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
-                    payload = call_tool(name, arguments, home)
+                    payload = _sanitize_payload(call_tool(name, arguments, home))
                 result = {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
             except AuditError as exc:
                 result = {"content": [{"type": "text", "text": json.dumps({"error": str(exc)}, ensure_ascii=False)}], "isError": True}
@@ -370,3 +226,16 @@ def serve(stdin, stdout, home: Path | None = None) -> int:
                 except BrokenPipeError:
                     return 0
     return 0
+
+
+def main() -> int:
+    import argparse
+    import sys
+    ap = argparse.ArgumentParser(prog="ai-audit-mcp", description="ai-audit MCP stdio server")
+    ap.add_argument("--home", default=str(AI_AUDIT_HOME), help="ai-audit 档案主目录")
+    args = ap.parse_args()
+    return int(serve(sys.stdin, sys.stdout, Path(args.home).resolve()) or 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

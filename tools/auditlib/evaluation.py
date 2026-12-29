@@ -328,8 +328,10 @@ def cmd_evaluate(args) -> int:
     if not acc_path.exists():
         raise AuditError("尚未冻结验收标准，请先运行 auditkit acceptance --slug " + slug)
     acceptance = load_json(acc_path)
-    evalset = load_json(adir / "evalsets" / (args.evalset + ".json"))
-    verify_freeze_inputs(acceptance, evalset, args.evalset)
+    from .core import safe_join
+    evalset_name = slug_ok_or_raise(args.evalset)
+    evalset = load_json(safe_join(adir, f"evalsets/{evalset_name}.json", "evalset 路径"))
+    verify_freeze_inputs(acceptance, evalset, evalset_name)
     doc = load_json(Path(args.results).resolve())
     agg_doc = _aggregate_evaluation(acceptance, evalset, doc)
     agg = agg_doc["criteria"]

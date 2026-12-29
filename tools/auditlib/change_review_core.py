@@ -86,10 +86,12 @@ def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None,
     path_violations = validate_diff_paths(parsed)
     scope_violations = []
     if allowed_paths:
+        seen_sv: set[str] = set()
         for f in files:
-            rel = f.get("path") or ""
-            if not _match_allowed(rel, allowed_paths):
-                scope_violations.append(rel)
+            for cand in (f.get("path") or "", f.get("old_path") or ""):
+                if cand and not _match_allowed(cand, allowed_paths) and cand not in seen_sv:
+                    seen_sv.add(cand)
+                    scope_violations.append(cand)
 
     secret_leaks = []
     secret_total = 0
@@ -115,6 +117,17 @@ def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None,
 
     test_tampering = _test_tampering_cues(files, base_dir=base_dir)
     gate_tampering = detect_gate_tampering(files, allowed_paths=allowed_paths, allow_gate_config=allow_gate_config, base_dir=base_dir)
+    from .change_ast_tamper import extract_semantic_cues
+    from .injection import scan_injection_text
+    sut_mock_cues, weak_assert_cues = extract_semantic_cues(files)
+    inj_cues: list[dict] = []
+    for f in files:
+        if f.get("is_binary") or not (f.get("added_lines") or []):
+            continue
+        txt = "\n".join(str(x.get("text") or "") for x in (f.get("added_lines") or []))
+        inj_cues.extend(scan_injection_text(str(f.get("path") or ""), txt, limit=max(0, 20 - len(inj_cues))))
+        if len(inj_cues) >= 20:
+            break
     hard_checks = {
         "path_violations": path_violations,
         "scope_violations": scope_violations,
@@ -136,6 +149,9 @@ def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None,
         "test_tampering_count": test_tampering["count"],
         "gate_tampering_count": gate_tampering["count"],
         "linter_suppressions_added": gate_tampering["targeted_suppressions_count"],
+        "sut_mock_cues": sut_mock_cues,
+        "weak_assertion_cues": weak_assert_cues,
+        "injection_cues": inj_cues[:20],
         "dependency_changes": dep_changes,
         "binary_changes_count": sum(1 for f in files if f.get("is_binary")),
     }
@@ -167,13 +183,18 @@ def collect_change_review(home: Path, target_arg: str | None = None, slug_arg: s
             if len(raw.encode("utf-8")) > 500_000:
                 raise AuditError("方案文件超过 500KB，请提供剪裁后的方案说明")
             red_prop, n_red = redact_text(raw)
+            from .untrusted import frame_untrusted_text
             prop_out = out_dir / f"{cr_id}.proposal.md"
             prop_out.write_text(red_prop, encoding="utf-8")
+            prop_framed = out_dir / f"{cr_id}.proposal.framed.txt"
+            prop_framed.write_text(frame_untrusted_text(red_prop, source=f"proposal:{pp.name}"), encoding="utf-8")
             artifacts["proposal_file"] = str(prop_out)
+            artifacts["proposal_framed"] = str(prop_framed)
+            from .injection import scan_injection_text
             mode = "proposal"
             source = {"kind": "proposal", "proposal_file": str(pp), "proposal_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(), "redactions": n_red}
             parsed = {"files": [], "files_count": 0, "lines_added": 0, "lines_removed": 0}
-            hard_checks, hard_blockers, cues = {"path_violations": [], "scope_violations": [], "secret_leaks": [], "secret_leak_count": 0}, [], {"no_test_change": False, "code_files_changed_count": 0, "test_files_changed_count": 0, "large_change_set": False, "dependency_changes": [], "binary_changes_count": 0}
+            hard_checks, hard_blockers, cues = {"path_violations": [], "scope_violations": [], "secret_leaks": [], "secret_leak_count": 0}, [], {"no_test_change": False, "code_files_changed_count": 0, "test_files_changed_count": 0, "large_change_set": False, "injection_cues": scan_injection_text(pp.name, raw, limit=20), "dependency_changes": [], "binary_changes_count": 0}
             proposal_info = {"chars": len(raw), "redactions": n_red}
             source_meta = {}
         else:
@@ -190,11 +211,27 @@ def collect_change_review(home: Path, target_arg: str | None = None, slug_arg: s
             source["diff_sha256"] = hashlib.sha256(diff_text.encode("utf-8")).hexdigest()
             parsed = parse_unified_diff(diff_text)
             red_diff, _ = redact_text(diff_text)
+            from .untrusted import frame_untrusted_text
             diff_out = out_dir / f"{cr_id}.diff.patch"
             diff_out.write_text(red_diff, encoding="utf-8")
+            diff_framed = out_dir / f"{cr_id}.diff.framed.txt"
+            diff_framed.write_text(frame_untrusted_text(red_diff, source=f"diff:{slug}/{cr_id}"), encoding="utf-8")
             artifacts["diff_preview"] = str(diff_out)
+            artifacts["diff_framed"] = str(diff_framed)
             mode = "diff"
             hard_checks, hard_blockers, cues = _deterministic_checks(parsed, allowed_paths, allow_gate_config=allow_gate_config, base_dir=target)
+            ut_rep = source_meta.get("untracked_report") or {}
+            if allowed_paths:
+                extra_sv = [u for u in (ut_rep.get("all_untracked_paths") or []) if not _match_allowed(u, allowed_paths) and u not in hard_checks["scope_violations"]]
+                if extra_sv:
+                    hard_checks["scope_violations"].extend(extra_sv)
+                    hard_blockers.append(f"未跟踪文件超出声明允许范围 {len(extra_sv)} 个: {', '.join(extra_sv[:5])}")
+            if ut_rep.get("truncated_count"):
+                hard_blockers.append(f"未跟踪文件超过 50 个被截断（{ut_rep['truncated_count']} 个未扫描），无法证明安全与范围合规")
+            if ut_rep.get("skipped_unreadable"):
+                hard_blockers.append(f"存在无法按 UTF-8 解码的未跟踪文件 {len(ut_rep['skipped_unreadable'])} 个: {', '.join(ut_rep['skipped_unreadable'][:3])}")
+            if ut_rep.get("skipped_oversized"):
+                hard_blockers.append(f"存在超过 500KB 未扫描的未跟踪文件 {len(ut_rep['skipped_oversized'])} 个: {', '.join(ut_rep['skipped_oversized'][:3])}")
             proposal_info = None
 
         affected_tests: list[str] = []
@@ -222,7 +259,7 @@ def collect_change_review(home: Path, target_arg: str | None = None, slug_arg: s
                 "test_files_changed_count": cues.get("test_files_changed_count"),
                 "affected_tests_count": len(affected_tests), "affected_tests_sample": affected_tests[:20],
             },
-            "files": [{k: f.get(k) for k in ("path", "added", "removed", "is_new", "is_deleted", "is_binary")} for f in parsed["files"][:200]],
+            "files": [{k: f.get(k) for k in ("path", "old_path", "added", "removed", "is_new", "is_deleted", "is_binary")} for f in parsed["files"][:200]],
             "proposal": proposal_info,
             "hard_checks": hard_checks, "hard_blockers": hard_blockers, "cues": cues,
             "impact_note": impact_note or None, "verify": None, "final": None,
@@ -288,6 +325,7 @@ def hard_blockers_for_approve(rec: dict, allow_test_tampering: bool = False,
             "swallowed_assertion_error": "吞掉断言/异常",
             "empty_test_body": "空壳测试",
             "early_return_bypass": "提前 return 绕过断言",
+            "empty_parametrize": "空参数化测试（0 用例）",
         }
         ast_hits = [w for w in weak if w.get("kind") in ast_map]
         if ast_hits:
@@ -316,8 +354,14 @@ def hard_blockers_for_approve(rec: dict, allow_test_tampering: bool = False,
             blockers.append(f"沙盒新增失败包/构建失败 {len(pkg_regs)} 项: {', '.join(pkg_regs[:5])}")
         if v.get("patch_error"):
             blockers.append(f"补丁无法在干净副本应用: {str(v['patch_error'])[:120]}")
-        if v.get("command_status") in {"timeout", "error"} or v.get("before_status") in {"timeout", "error"}:
+        b_status = v.get("before_status") or (v.get("before_step") or {}).get("status")
+        if v.get("command_status") in {"timeout", "error"} or b_status in {"timeout", "error"}:
             blockers.append("沙盒测试命令超时或执行错误，回归基线未建立")
+        if v.get("suite_shrunk") is True:
+            blockers.append(f"沙盒测试套件静默萎缩: {v.get('suite_shrunk_reason') or '通过/运行用例数下降或归零'}")
+        mut = v.get("mutation_check") or {}
+        if mut.get("requested") and mut.get("applicable") and mut.get("passed") is False:
+            blockers.append(f"diff 级变异测试未通过：{mut.get('note') or '有效变异体 0 杀死'}")
         tdd = v.get("tdd_check") or {}
         if tdd.get("requested") and tdd.get("applicable") and tdd.get("passed") is False:
             blockers.append("TDD 旧基线红灯校验未通过：补丁新增/修改的测试在未改旧代码基线上已直接通过（或无法应用），未能证明测试覆盖本次行为改动")

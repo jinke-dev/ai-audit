@@ -74,6 +74,8 @@ def cmd_review(args) -> int:
         while review_id in existing_ids:
             n += 1
             review_id = f"R-{n:03d}"
+    elif not _REVIEW_ID_RE.match(review_id):
+        raise AuditError(f"非法 review_id 格式（须为 R-<数字>，如 R-001）: {review_id!r}")
     elif review_id in existing_ids:
         raise AuditError(f"review_id 已存在: {review_id}")
     rec_stub["review_id"] = review_id

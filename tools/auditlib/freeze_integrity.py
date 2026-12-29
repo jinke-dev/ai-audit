@@ -79,16 +79,20 @@ def evalset_hash_status(evalset: dict) -> tuple[str, str]:
 def verify_freeze_inputs(acceptance: dict, evalset: dict, evalset_name: str) -> None:
     """cmd_evaluate 前置强校验（严格抛 AuditError，拒绝在已手改的冻结基准上继续评测）。"""
     fh = (acceptance or {}).get("frozen_hash")
-    if isinstance(fh, str) and fh:
-        try:
-            actual = compute_frozen_hash(acceptance)
-        except (AuditError, KeyError, TypeError) as exc:
-            raise AuditError(f"acceptance.json 无法复算 frozen_hash（冻结结构不完整或非法）: {exc}") from exc
-        if actual != fh:
-            raise AuditError(
-                "acceptance.json 的 frozen_hash 与文件内容复算不一致（冻结验收标准可能被手改）；"
-                "如确需变更请用 acceptance --force --note \"原因\" 重新冻结后重新走 checklist/evalset/evaluate"
-            )
+    if not isinstance(fh, str) or not fh.strip():
+        raise AuditError(
+            "acceptance.json 缺少 frozen_hash（拒绝在无冻结哈希的验收基准上评测）；"
+            "请用 auditkit acceptance --force 重新冻结后重走 evalset/evaluate"
+        )
+    try:
+        actual = compute_frozen_hash(acceptance)
+    except (AuditError, KeyError, TypeError) as exc:
+        raise AuditError(f"acceptance.json 无法复算 frozen_hash（冻结结构不完整或非法）: {exc}") from exc
+    if actual != fh:
+        raise AuditError(
+            "acceptance.json 的 frozen_hash 与文件内容复算不一致（冻结验收标准可能被手改）；"
+            "如确需变更请用 acceptance --force --note \"原因\" 重新冻结后重新走 checklist/evalset/evaluate"
+        )
     status, _ = evalset_hash_status(evalset)
     if status == "mismatch":
         raise AuditError(
@@ -107,7 +111,13 @@ def freeze_integrity_issues(acceptance: dict, evalset: dict | None, name: str) -
     errors: list[str] = []
     warnings: list[str] = []
     fh = (acceptance or {}).get("frozen_hash") if isinstance(acceptance, dict) else None
-    if isinstance(fh, str) and fh:
+    if not isinstance(fh, str) or not fh.strip():
+        if isinstance(acceptance, dict) and acceptance:
+            errors.append(
+                "acceptance.json 缺少 frozen_hash（禁止删除或清空冻结哈希绕过完整性校验；"
+                "请恢复原文件或用 acceptance --force 重新冻结后重走评测）"
+            )
+    else:
         try:
             ok = compute_frozen_hash(acceptance) == fh
         except (AuditError, KeyError, TypeError):
