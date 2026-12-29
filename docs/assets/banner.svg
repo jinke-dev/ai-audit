@@ -33,7 +33,7 @@
   </g>
   <text x="312" y="112" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="700" letter-spacing="4.2" fill="#7dd3fc">EVIDENCE-DRIVEN ENGINEERING AUDIT</text>
   <text x="310" y="184" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="50" font-weight="800" letter-spacing="-1.2" fill="url(#headline)">From “it works” to “we can trust it.”</text>
-  <text x="312" y="240" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" fill="#cbd5e1">Audit · minimal change · sandboxed verification · safe open-source for AI-built projects.</text>
+  <text x="312" y="240" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" fill="#cbd5e1">Anti-gaming gates · deliverable checks · beginner AI learning · safe open-source.</text>
   <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="700" fill="#e2e8f0" text-anchor="middle">
     <rect x="312" y="286" width="86" height="40" rx="20" fill="#1e293b" stroke="#334155"/>
     <text x="355" y="312">AUDIT</text>
@@ -47,5 +47,5 @@
     <text x="867" y="312" fill="#bae6fd">SKILL · CLI · MCP</text>
   </g>
   <text x="312" y="362" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" fill="#94a3b8">Traceable evidence · Human-in-the-loop · Minimal necessary change</text>
-  <text x="1240" y="362" text-anchor="end" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#64748b">v1.19.0</text>
+  <text x="1240" y="362" text-anchor="end" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#64748b">v2.1.0</text>
 </svg>
