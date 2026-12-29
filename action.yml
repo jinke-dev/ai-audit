@@ -104,7 +104,7 @@ runs:
         PY_BIN=$(command -v python3 || command -v python)
         AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
         out="$RUNNER_TEMP/ai-audit-collect.json"
-        args=(review-change collect --home "$AUDIT_HOME" --target "$INPUT_TARGET" --slug "$INPUT_SLUG" --author "$INPUT_AUTHOR" --goal "$INPUT_GOAL")
+        args=(--home "$AUDIT_HOME" review-change collect --target "$INPUT_TARGET" --slug "$INPUT_SLUG" --author "$INPUT_AUTHOR" --goal "$INPUT_GOAL")
         if [ -n "$INPUT_BASE" ]; then args+=(--base "$INPUT_BASE"); fi
         if [ -n "$INPUT_DIFF_FILE" ]; then args+=(--diff "$INPUT_DIFF_FILE"); fi
         if [ "$INPUT_STAGED" = "true" ]; then args+=(--staged); fi
@@ -132,7 +132,7 @@ runs:
         set -uo pipefail
         PY_BIN=$(command -v python3 || command -v python)
         AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
-        vargs=(review-change verify --home "$AUDIT_HOME" --cr-id "$CR_ID" --slug "$INPUT_SLUG" --command "$INPUT_COMMAND" --timeout "$INPUT_TIMEOUT" --approve "github-actions-workflow")
+        vargs=(--home "$AUDIT_HOME" review-change verify --cr-id "$CR_ID" --slug "$INPUT_SLUG" --command "$INPUT_COMMAND" --timeout "$INPUT_TIMEOUT" --approve "github-actions-workflow")
         if [ "$INPUT_CHECK_TDD" = "true" ]; then vargs+=(--check-new-tests-fail); fi
         if [ "$INPUT_CHECK_MUTANTS" = "true" ]; then vargs+=(--check-mutants); fi
         "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" "${vargs[@]}" > "$RUNNER_TEMP/ai-audit-verify.json" || true
@@ -148,8 +148,8 @@ runs:
         set +e
         PY_BIN=$(command -v python3 || command -v python)
         AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
-        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" review-change adjudicate \
-          --home "$AUDIT_HOME" --cr-id "$CR_ID" --slug "$INPUT_SLUG" > "$RUNNER_TEMP/ai-audit-rule.json"
+        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" --home "$AUDIT_HOME" review-change adjudicate \
+          --cr-id "$CR_ID" --slug "$INPUT_SLUG" > "$RUNNER_TEMP/ai-audit-rule.json"
         rc=$?
         set -e
         cat "$RUNNER_TEMP/ai-audit-rule.json"
@@ -168,7 +168,7 @@ runs:
         PY_BIN=$(command -v python3 || command -v python)
         AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
         out="$RUNNER_TEMP/ai-audit.sarif"
-        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" sarif --home "$AUDIT_HOME" --slug "$INPUT_SLUG" --cr-id "$CR_ID" \
+        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" --home "$AUDIT_HOME" sarif --slug "$INPUT_SLUG" --cr-id "$CR_ID" \
           --out "$out" --fail-on none > "$RUNNER_TEMP/ai-audit-sarif-summary.json"
         cat "$RUNNER_TEMP/ai-audit-sarif-summary.json"
         echo "sarif_file=$out" >> "$GITHUB_OUTPUT"
