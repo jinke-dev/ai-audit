@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""扩展子命令的 argparse 装配（precheck / review-change / integrate / housekeeping / selfgap），避免 cli.py 超过 400 行。"""
+"""扩展子命令的 argparse 装配（precheck / review-change / integrate / deliverable-check），避免 cli.py 超过 400 行。"""
 
 from __future__ import annotations
 
 from .bridge_precheck import cmd_precheck
 from .bridge_review_cmd import cmd_review_change
 from .bridge_integrate import cmd_integrate
-from .change_external import cmd_external_review
 from .deliverable_check import add_deliverable_check_parser
-from .housekeeping import cmd_housekeeping
-from .selfgap_parser import add_selfgap_parser
 
 
 def add_bridge_parsers(sub) -> None:
     p = sub.add_parser("precheck", help="跨工作区秒级确定性预检（默认 --target 取当前目录；只写 ai-audit 档案目录，目标只读）")
     p.add_argument("--target", help="目标项目路径（默认当前工作目录 cwd）")
     p.add_argument("--slug", help="可选档案 slug（默认目录名+路径短哈希防串档）")
+    p.add_argument("--human", action="store_true", help="输出中文人话摘要而非 JSON")
     p.set_defaults(func=cmd_precheck)
 
     rc = sub.add_parser("review-change", help="改动合理性审查：collect 采集硬门禁 / verify 沙盒回归 / finalize 裁判合并 / show / list")
@@ -35,6 +33,7 @@ def add_bridge_parsers(sub) -> None:
     c.add_argument("--allowed-paths", nargs="*", default=[], help="声明允许修改的路径前缀/通配模式（可逗号分隔）")
     c.add_argument("--allow-gate-config", action="store_true", help="显式允许本次改动修改 CI/linter/测试闸门配置（默认硬阻断）")
     c.add_argument("--author", default="caller-ai", help="发起/被审改动的作者标识（复核判定时对比独立性）")
+    c.add_argument("--human", action="store_true", help="输出中文人话摘要而非 JSON")
 
     v = rcs.add_parser("verify", help="在临时副本 before/after 跑沙盒测试对比回归（需 --print-commands 或用户确认）")
     v.add_argument("--cr-id", required=True, help="collect 返回的 cr_id")
@@ -60,12 +59,7 @@ def add_bridge_parsers(sub) -> None:
     a = rcs.add_parser("adjudicate", help="纯规则裁决：不接收调用方 verdict，只按硬门禁 + 沙盒回归给出 PASS/FAIL/BLOCKED（退出码 0/1/2）")
     a.add_argument("--cr-id", required=True)
     a.add_argument("--slug")
-
-    er = rcs.add_parser("external-review", help="可选：导入 OpenCodeReview 的 JSON 作为只读候选线索（不覆盖 rule_verdict/final，不安装或调用外部工具）")
-    er.add_argument("--cr-id", required=True)
-    er.add_argument("--slug")
-    er.add_argument("--input", required=True, metavar="FILE", help="由 `ocr review --format json --output FILE` 生成的 JSON；由调用方自行运行")
-    er.set_defaults(func=cmd_external_review)
+    a.add_argument("--human", action="store_true", help="输出中文人话摘要而非 JSON")
 
     s = rcs.add_parser("show", help="查看一次改动评审记录")
     s.add_argument("--cr-id", required=True)
@@ -93,10 +87,4 @@ def add_bridge_parsers(sub) -> None:
         sp.add_argument("--python", help="指定用于快捷脚本/MCP 的 Python 解释器路径")
         sp.add_argument("--client", default="generic", help="print-mcp-config 格式：generic / workbuddy / claude / codex / kimi")
 
-    hk = sub.add_parser("housekeeping", help="列出/归档 audits/ 下明显测试压测遗留目录（默认只读演练，不碰 registry 登记 slug）")
-    hk.add_argument("--apply", action="store_true", help="把候选目录移动到 audits/_trash/trash-<时间戳>/ 并写 manifest（可手动移回还原）")
-    hk.set_defaults(func=cmd_housekeeping)
-
-    # 自身缺口闭环（selfgap）：跨工作区调用 ai-audit 时同样可用；装配放在这里以保持 cli.py ≤400 行
-    add_selfgap_parser(sub)
     add_deliverable_check_parser(sub)

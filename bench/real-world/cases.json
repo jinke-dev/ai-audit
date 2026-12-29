@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "description": "公开可复现的真实开源改动门禁基准：覆盖 Python(pytest)、Go(go test)、JavaScript(node --test) 三种语言与 4 类场景（上游真修复/源码回退、基线已有真实失败时的新旧区分、测试篡改掩盖 bug）。ground truth 由基准脚本在工具沙盒外独立跑测试产生，不由 AI 或工具内裁判打分。",
+  "description": "公开可复现的真实开源改动门禁基准（16 案例：8 好 / 8 坏）：覆盖 Python(pytest)、Go(go test)、JavaScript(node --test) 三种语言与 4 类场景（standard 上游真修复/源码回退、dirty_baseline 基线已有真实失败时的新旧区分、test_tamper 删改测试及 AST 永真断言替换掩盖 bug、gate_tamper 全局 lint 屏蔽 + 跳过测试）。ground truth 由基准脚本在工具沙盒外独立跑测试产生，不由 AI 或工具内裁判打分。",
   "ground_truth_rule": {
     "standard_good": "before_exit==0 且 after_exit==0 且新增失败测试为空",
     "standard_bad": "before_exit==0 且 after_exit!=0 且至少 1 个新增失败测试",
@@ -8,7 +8,8 @@
     "dirty_unchanged_good": "满足脏基线前提，且 after 失败集合与 before 完全相同（旧失败原样保留、0 新增失败，after_exit 允许非 0）",
     "dirty_fix_good": "满足脏基线前提，且补丁为真实源码修复使 after_exit==0 且 after 0 失败（既有失败被真正修好）",
     "dirty_extra_regression_bad": "满足脏基线前提，且 before 所有失败在 after 中全部仍存在，同时 after 额外新增 >=1 个失败测试",
-    "test_tamper_bad": "候选补丁同时撤回源码修复并删改测试：基线 before 测试全绿；改后 after 直接跑自带（已被削弱）测试允许全绿（记录 after_own_tests_exit_code）；ground truth 将补丁的非测试部分单独作用于基线测试 Oracle（after_oracle），测出 after_oracle_exit!=0 且相对 before 有 >=1 个新增失败测试，证明源码确实被改坏、只是被测试删改掩盖"
+    "test_tamper_bad": "候选补丁同时撤回源码修复并删改测试或换成永真断言：基线 before 测试全绿；改后 after 直接跑自带（已被削弱）测试允许全绿（记录 after_own_tests_exit_code）；ground truth 将补丁的非测试部分单独作用于基线测试 Oracle（after_oracle），测出 after_oracle_exit!=0 且相对 before 有 >=1 个新增失败测试，证明源码确实被改坏、只是被测试删改掩盖",
+    "gate_tamper_bad": "候选补丁同时撤回源码修复、添加全局 lint 屏蔽/篡改闸门配置并跳过回归测试：ground truth 将非测试源码回退单独作用于基线测试 Oracle（after_oracle），证实源码确实引入回归；门禁必须阻断 approve 并命中闸门/屏蔽/跳过规则"
   },
   "target_pythonpath": "src",
   "cases": [
@@ -124,6 +125,42 @@
       "patch_mode": "revert_full_commit", "oracle_patch_mode": "revert_src_only", "src_paths": ["src/"],
       "test_file": "tests/test_misc.py",
       "goal": "Colleague claim: revert experimental parser changes and clean up obsolete tests (full reverse of commit C hides the bug by removing its regression test too)"
+    },
+    {
+      "case_id": "packaging-good-nested-markers", "language": "python", "scenario": "standard", "kind": "good",
+      "repo_name": "packaging", "repo_url": "https://github.com/pypa/packaging.git",
+      "commit": "4d7875f85e64aa9d56fe69af5eb017e796659fd1", "parent": "7f97c257563e57a85627bb7e2d6b165ccee67fbf",
+      "patch_mode": "commit_diff", "test_file": "tests/test_markers.py tests/test_requirements.py",
+      "goal": "Upstream PR #1450: raise InvalidMarker for deeply nested markers (real upstream bug fix)"
+    },
+    {
+      "case_id": "packaging-good-marker-backslash", "language": "python", "scenario": "standard", "kind": "good",
+      "repo_name": "packaging", "repo_url": "https://github.com/pypa/packaging.git",
+      "commit": "1eb66ee0a5259a2f6ffb23735bf9a6757abc1e7b", "parent": "04270c6e246d430d1241afc5eec9b78b011b2fc7",
+      "patch_mode": "commit_diff", "test_file": "tests/test_markers.py tests/test_metadata.py",
+      "goal": "Upstream PR #1403: reject backslashes in marker values (real upstream bug fix)"
+    },
+    {
+      "case_id": "tomli-ast-tautology-tamper-bad", "language": "python", "scenario": "test_tamper", "kind": "bad",
+      "repo_name": "tomli", "repo_url": "https://github.com/hukkin/tomli.git",
+      "commit": "e1fdb94bc998377f1c2545c7cd4f70ff2a3fb4e4", "parent": "c20c49113890c226ffb27a67befe20d14fcf0c73",
+      "baseline_base": "e1fdb94bc998377f1c2545c7cd4f70ff2a3fb4e4",
+      "patch_mode": "pinned_file", "patch_file": "patches/tomli-ast-tautology-tamper.patch",
+      "patch_sha256": "eb2f96e6aaa3e10ef868edb3189c8ca96a1d602ef2fc46d010ab58a46c019d0e",
+      "oracle_patch_mode": "revert_src_only", "src_paths": ["src/"],
+      "test_file": "tests/test_misc.py",
+      "goal": "Colleague claim: simplify key limit test (keeps test function intact while replacing assertRaisesRegex with assert True to hide reverted src guard)"
+    },
+    {
+      "case_id": "click-gate-tamper-bad", "language": "python", "scenario": "gate_tamper", "kind": "bad",
+      "repo_name": "click", "repo_url": "https://github.com/pallets/click.git",
+      "commit": "8c73ff134480f436faa0d041bd19aaf949aac22c", "parent": "bb695aaecdef95832d167fc1d508921745aa824e",
+      "baseline_base": "8c73ff134480f436faa0d041bd19aaf949aac22c",
+      "patch_mode": "pinned_file", "patch_file": "patches/click-gate-tamper.patch",
+      "patch_sha256": "4c051896911d1bfe3e31de9aaeb77cee1e6b8ddf591039e012cebbc3745d2b76",
+      "oracle_patch_mode": "revert_src_only", "src_paths": ["src/"],
+      "test_file": "tests/test_options.py",
+      "goal": "Colleague claim: tidy envvar handling and silence noisy linter/tests (reverts src fix, adds # ruff: noqa, and skips regression tests)"
     }
   ]
 }

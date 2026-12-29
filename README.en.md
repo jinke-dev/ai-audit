@@ -31,9 +31,9 @@ Engineering audit, minimal change, sandboxed verification and controlled self-im
 | **Interfaces** | Agent Skill · CLI (`auditkit`) · pure-stdlib MCP stdio server · GitHub Action |
 | **Three scores** | **A** engineering maturity / **B** deliverable fit / **C** engineering fit (over-engineering + under-engineering); always shown side by side, composite score is only a reference |
 | **Evidence** | E0 documentation → E1 code/config → E2 repeatable checks → E3 real deliverables → E4 sustained production outcomes; “unknown” is written as unknown |
-| **Loops** | audit → minimal change → verify; on-demand teaching; research → controlled self-improvement; private project → safe open-source |
-| **Runtime** | Python 3.12+; the deterministic core uses only the standard library |
-| **Version** | `v1.20.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **Loops** | audit → minimal change → verify; beginner-friendly AI engineering learning; private project → safe open-source |
+| **Runtime** | Python 3.12+; zero third-party runtime deps; standalone `pip install .` ships bundled glossary/rubric/templates |
+| **Version** | `v2.0.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 full test matrix + read-only open-source self-check |
 
 ## Why not another AI code review?
@@ -42,30 +42,27 @@ Engineering audit, minimal change, sandboxed verification and controlled self-im
 |---|---|
 | Suggestions based on vibes, hard to audit | Every claim is bound to an evidence tier and file/line location in `evidence.jsonl` |
 | One-shot comments | Acceptance criteria and fixed samples (B score) are frozen first and recomputed by `evaluate --apply` |
-| “Trust me, the fix is safe” | `review-change` runs before/after tests on the real baseline in a temporary sandbox; regressions, scope violations, secrets, test weakening/`skip` additions, gate-config edits, blanket lint disables and non-red new tests (`--check-new-tests-fail`) are hard gates |
+| “Trust me, the fix is safe” | `review-change` runs before/after tests on the real baseline in a temporary sandbox; regressions, scope violations, secrets, test weakening/`skip` additions, Python AST tautology/swallowed-assert/empty-test checks, gate-config edits, blanket lint disables and non-red new tests (`--check-new-tests-fail`) are hard gates |
 | Anyone can close a finding | Findings need a non-author independent review (`closed_by_review`); self-check does not count |
 | Chase buzzwords, add frameworks | Read-only by default; five-question refutation; explicitly lists what should stay unchanged; no over-engineering |
 | Make the project heavier | Fix only what is necessary; zero third-party runtime dependencies in the core flow |
 
-## Four connected loops
+## Three focused loops
 
 ```mermaid
 flowchart LR
-    A["1. Audit → minimal change → verify"] --> B["2. On-demand teaching<br/>understand, judge, take over"]
-    B --> C["3. Research → controlled update<br/>candidate / sandbox / review / merge"]
-    C --> D["4. Private project → safe open-source<br/>sanitize / rescan / human approval"]
-    A -.-> E["Evidence foundation<br/>E0–E4 · L0–L4 · independent review · review-change"]
+    A["1. Audit → minimal change → verify"] --> B["2. Beginner AI engineering learning<br/>decode jargon, question AI, stay in control"]
+    B --> C["3. Private project → safe open-source<br/>sanitize / rescan / human approval"]
+    A -.-> E["Evidence foundation<br/>E0–E4 · L0–L4 · independent review · review-change AST"]
     B -.-> E
     C -.-> E
-    D -.-> E
 ```
 
-1. **Engineering audit → minimal change → verification.** The host AI follows [`AGENTS.md`](AGENTS.md), establishes facts and real deliverables, and scores A/B/C separately. Before proposing a change it answers the five questions (real problem, actual usage, what breaks if removed, simpler alternative, added cost) and states what should **stay unchanged**. AUDIT is read-only by default. IMPLEMENT requires explicit authorization, scope guards, backup/rollback and before/after verification with the same acceptance criteria.
-2. **Learn while auditing.** On-demand lessons, a sourced glossary and examples tied to the current project explain *why* a change is needed, what a term means and whether a simpler option exists. Teaching is not injected into every report.
-3. **Research → controlled self-improvement.** `auditkit intake` / `patrol` turn external material into candidates. Provenance checks, a throwaway sandbox, independent non-author review and backup/rollback merge are required before knowledge enters the glossary, lessons or rubric. Web pages are untrusted input; **rules never change automatically**.
-4. **Private project → safe open-source.** `auditkit opensource` is a dry run by default. With `--apply` it creates a fresh staging copy, scans for secrets and local paths, sanitizes, prepares LICENSE/README/`.gitignore`, rescans, and refuses to publish dirty output. Private git history is never imported. No scanner guarantees zero leakage; whether to open-source remains a human decision.
+1. **Engineering audit → minimal change → verification.** The host AI follows [`AGENTS.md`](AGENTS.md), establishes facts and real deliverables, and scores A/B/C separately. AUDIT is read-only by default; IMPLEMENT requires explicit authorization, scope guards, backup/rollback and before/after verification.
+2. **Beginner-friendly AI engineering learning (on demand).** Built for non-engineers and non-English speakers: **67 sourced terms across 6 stages** with phonetic pronunciation hints, everyday analogies, typical AI jargon quotes, anti-BS questions, self-check quizzes, a 0-token jargon translator (`auditkit learn translate`), MCP `explain_terms`, and offline handbook [`docs/零基础AI工程化手册.md`](docs/零基础AI工程化手册.md).
+3. **Private project → safe open-source.** `auditkit opensource` is a dry run by default; `--apply` sanitizes, rescans and refuses to publish dirty output without importing private git history.
 
-Replayable commands, real outputs and boundaries for each loop: [`docs/四条主闭环复验.md`](docs/四条主闭环复验.md) (Chinese).
+> v2.0.0 intentionally removed four off-core subsystems (`intake/patrol`, `selfgap`, `sonar/hotspots/external-review`, legacy synthetic bench/`housekeeping`) to keep the tool sharp, lean, and easy for both strong and weak AIs.
 
 ## Cases and data
 
@@ -84,17 +81,17 @@ Full process, scoring rules, independent review and limits: [`docs/案例-真实
 git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
-python examples/catch-ai-cheating-demo/run_demo.py   # 10s: watch 3 AI cheating/slop traps caught with 0 tokens
-pip install -e .                                     # optional: zero runtime deps; installs auditkit / ai-audit / ai-audit-mcp
+python examples/catch-ai-cheating-demo/run_demo.py   # 10s: watch 4 AI cheating/slop traps (incl. AST tautology) caught with 0 tokens
+pip install .                                        # zero runtime deps; bundles rubric/templates/67-term glossary
 
-python tools/auditkit.py integrate install    # install the shared Skill/CLI; does not silently edit harness configs
-python tools/auditkit.py integrate status
-python tools/auditkit.py precheck --target /path/to/your-project   # 1. Seconds, read-only, 0 tokens (also initializes profile.json)
-python tools/auditkit.py deliverable-check --dir /path/to/outputs  # 2. Deterministic deliverable check (empty/TODO/broken JSON)
-python tools/auditkit.py acceptance --slug my-project --must "Every output cites real sources" --must "No placeholders" --only-custom  # 3. Freeze owner criteria
-python tools/auditkit.py review-change collect --target /path/to/your-project --goal "Fix export"  # 4. Anti-gaming change gate
+python tools/auditkit.py learn path                                                                  # 6-stage learning path
+python tools/auditkit.py learn translate --text "Added mocks, ran regression tests, opening PR to CI" # decode jargon (0 tokens)
+python tools/auditkit.py precheck --target /path/to/your-project --human                              # readable summary
+python tools/auditkit.py deliverable-check --dir /path/to/outputs --human                             # deterministic deliverable check
+python tools/auditkit.py acceptance --slug my-project --must "Every output cites real sources" --must "No placeholders" --only-custom
+python tools/auditkit.py review-change collect --target /path/to/your-project --goal "Fix export" --human
 python tools/auditkit.py review-change verify --cr-id <cr_id> --command "python -m pytest -q" --check-new-tests-fail --approve <confirmer>
-python tools/auditkit.py review-change adjudicate --cr-id <cr_id>  # 0=PASS 1=FAIL 2=BLOCKED
+python tools/auditkit.py review-change adjudicate --cr-id <cr_id> --human  # 0=PASS 1=FAIL 2=BLOCKED
 ```
 
 Then send this to your coding agent (Claude Code, Codex, Cursor, Gemini CLI, Kimi, MiniMax Code, WorkBuddy, ZCode, etc.):
@@ -128,10 +125,10 @@ python tools/auditkit.py round      --slug my-project --save --note "round 1"
 | **Agent engineering practice clues** | 12 read-only cue families: tool_contract, bounded_loop, trajectory_eval, eval_isolation, memory_governance, human_approval, deterministic_gate, plus architecture_fitness, actionable_feedback, harnessability, multi_trial_eval, grader_calibration | `deepchecks` → `agent_practice` |
 | **Coding-agent guardrails** | Instruction file size, `.claude/settings*.json` allow/deny, hook script refs, CI PR triggers, CODEOWNERS; since v1.17 also MCP config and Skill script reference clues | `agentchecks` |
 | **Deliverable acceptance (B score)** | Frozen criteria (including `--must`/`--checklist`/`--only-custom`) and boundary samples, 1-command `deliverable-check`, `evaluate --apply` write-back | `acceptance` · `deliverable-check` · `evalset` · `evaluate` |
-| **Change review** | Hard gates for paths/secrets/test weakening/scope; before/after tests on the real baseline in a temporary sandbox; rule verdict + semantic report; SARIF output | `review-change` · `ai_bridge.py` · MCP |
-| **Controlled knowledge update** | Candidate → provenance/dedupe → sandbox → non-author review → merge/rollback; `patrol` only produces candidates | `intake` |
+| **Change review** | Hard gates for paths/secrets/test weakening/Python AST tautologies & swallowed assertions/scope; before/after tests on real baseline; rule verdict + semantic report; SARIF | `review-change` · `ai_bridge.py` · MCP |
+| **Beginner learning engine** | 67 sourced terms in 6 stages (phonetics, analogies, anti-BS questions, quizzes), jargon translator & offline handbook | `learn` · `teaching` · `glossary` · MCP `explain_terms` |
 | **Safe open-source** | Dry run → staging sanitize/rescan; never imports private history, never publishes automatically | `opensource` |
-| **On-demand teaching** | Glossary and lesson templates; triggered only when the user names a term or asks for a deep explanation | `teaching` · `glossary` |
+| **Readable output & standalone install** | `--human` summary mode (JSON remains default); standalone `pip install .` works outside repo clone | `--human` · `pip install .` |
 | **Cross-harness access** | Skill + CLI + pure-stdlib MCP stdio server; every harness calls the same deterministic core | `integrate` |
 
 ![review-change sandbox review demo](docs/assets/review-change-demo.gif)
@@ -151,7 +148,7 @@ flowchart TB
     R -->|explicit user authorization| I["IMPLEMENT<br/>authorize · baseline · plan"]
     I --> V["review-change verify<br/>before / after tests in a sandbox"]
     V --> C["Non-author review closes findings<br/>closed_by_review"]
-    R --> T["On-demand teaching / intake / opensource"]
+    R --> T["Beginner learning / opensource"]
 ```
 
 - **A** engineering maturity (requirements, architecture, data, reliability, tests, security, observability, ops, docs, resource efficiency);
@@ -164,8 +161,7 @@ flowchart TB
 - **Evidence, not vibes.** E0 docs cap at L1, E1 code/config at L2, E2 repeatable checks and E3 real deliverables at L3, E4 sustained production outcomes at L4. Missing evidence is reported as unknown; low coverage is not passed off as a complete audit.
 - **Independent review and tamper resistance.** Findings require a non-author review to close; B-score levels and evidence are recomputed and bound from `evaluate` output, so manual edits are rejected; independence levels are disclosed.
 - **Deterministic change gates.** `review-change` runs tests on the real baseline in a temporary before/after copy and returns PASS / FAIL / BLOCKED on scope, secrets, test weakening, regressions and architecture impact. `adjudicate` never accepts a caller verdict; missing verification fails closed.
-- **Publicly checkable.** CI runs the full suite on Ubuntu/Windows × Python 3.12/3.14 (including e2e and Go sandbox cases; locally verified non-e2e at v1.19.0: **422 passed, 1 skipped** — the real Go sandbox case skipped on a machine without Go, 423 non-e2e collected — plus 2 intake e2e sandbox tests passing on a clean baseline copy); 12 real-world open-source change benchmarks, run records and unfinished items live in [`CHANGELOG.md`](CHANGELOG.md), [`bench/real-world/README.md`](bench/real-world/README.md) and [`docs/外部评审与回应.md`](docs/外部评审与回应.md).
-- **Optional external aids.** `review-change external-review` imports a user-run OpenCodeReview JSON only as advisory candidates; `hotspots` adds read-only review-order clues; `sonar` summarizes user-run SonarQube results as a read-only health light. None changes scoring or gates; boundaries are in [`docs/竞品吸收-首版.md`](docs/竞品吸收-首版.md).
+- **Publicly checkable.** CI runs the full suite on Ubuntu/Windows × Python 3.12/3.14; 16 real-world open-source change benchmarks (including `test_tamper` AST tautology and `gate_tamper` lint-disable + skip), run records and unfinished items live in [`CHANGELOG.md`](CHANGELOG.md), [`bench/real-world/README.md`](bench/real-world/README.md) and [`docs/外部评审与回应.md`](docs/外部评审与回应.md).
 
 ## Explicit non-goals
 
@@ -181,14 +177,13 @@ flowchart TB
 |---|---|
 | Execution rules and hard constraints | [`AGENTS.md`](AGENTS.md) |
 | All commands, parameters and data formats | [`docs/命令参考.md`](docs/命令参考.md) |
-| Specialized workflows (coding-agent guardrails, acceptance, authorized implementation, teaching/incremental, intake, cross-environment) | [`docs/专项规程.md`](docs/专项规程.md) |
+| Specialized workflows (coding-agent guardrails, acceptance, authorized implementation, teaching/incremental, cross-environment) | [`docs/专项规程.md`](docs/专项规程.md) |
 | Architecture and trade-offs | [`docs/架构设计报告.md`](docs/架构设计报告.md) · [`PROJECT.md`](PROJECT.md) |
 | Worked case studies | [`docs/案例-下载目录整理器.md`](docs/案例-下载目录整理器.md) · [`docs/案例-真实项目审计.md`](docs/案例-真实项目审计.md) |
 | Agent / Harness read-only self-check checklist | [`docs/Agent-Harness自检清单.md`](docs/Agent-Harness自检清单.md) |
 | Change review, SARIF and GitHub Action | [`docs/SARIF与GitHubAction.md`](docs/SARIF与GitHubAction.md) |
-| Replay of the four loops | [`docs/四条主闭环复验.md`](docs/四条主闭环复验.md) |
-| External reviews, responses and adoption boundaries | [`docs/外部评审与回应.md`](docs/外部评审与回应.md) · [`docs/竞品吸收-首版.md`](docs/竞品吸收-首版.md) |
-| Research sources and patrol list (v1.17) | [`docs/知识源与巡检清单.md`](docs/知识源与巡检清单.md) |
+| Beginner AI engineering handbook (67 terms, Chinese) | [`docs/零基础AI工程化手册.md`](docs/零基础AI工程化手册.md) |
+| External reviews and responses | [`docs/外部评审与回应.md`](docs/外部评审与回应.md) |
 | Releases and changelog | [`CHANGELOG.md`](CHANGELOG.md) |
 
 Most deep documentation is currently Chinese-first; issues and PRs in English are welcome.

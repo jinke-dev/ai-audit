@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## v2.0.0 — 2026-12-30
+
+**减法瘦身 + 加法拉满 + 零基础 AI 工程化教学引擎大升级**（含破坏性精简，故升主版本 `2.0.0`）：
+
+### Breaking / 做减法（切除 4 块偏离主线的冗余支线）
+- 移除 `intake` / `patrol` 联网知识摄入与自动候选流水线（9 模块 + 2 测试 + `docs/知识源与巡检清单.md`）。
+- 移除 `selfgap` 内部缺口工单系统（6 模块 + 2 测试；改用 GitHub Issue/PR 管理自身缺陷）。
+- 移除外部扫描器适配 `sonar`、`hotspots`、`review-change external-review`（3 模块 + 2 测试 + `docs/竞品吸收-首版.md`）。
+- 移除老合成 12 场景假项目基准（`bench` 子命令与 `bench/cases.v1.json`）、一次性实验存档 `bench/ocr-signal-pilot/` 与 `housekeeping`（6 模块 + 1 测试）。**完整保留并扩充真实开源仓库基准 `bench/real-world/`！**
+
+### Added / 做加法
+- **零基础 AI 工程化大白话教学引擎（`tools/auditlib/learn.py` + MCP `explain_terms`）**：
+  - `learning/glossary.jsonl` 从 31 词扩充至 **67 词、6 阶段循序渐进**（入门→模型→Agent→验真防作弊→架构稳定→安全与人类主权）；保留既有全部 31 词 ID 与一手出处，并为全部 67 词补齐 **中文谐音读法**（`pronounce_cn`）、**零代码生活类比**（`analogy`）、**AI 常见原话**（`when_ai_says`）、**反忽悠灵魂反问**（`anti_bs_question`）、**别名搜索**与**接地气自测题**（`quiz`）。
+  - 新增 `auditkit learn` 子命令：`path`（学习路线与进度）、`term`（大白话精讲与 `--mark-learned`）、`translate`（0 Token AI 黑话实时翻译机，含英文短词词边界防误配）、`quiz`（随堂测验优先考薄弱项）、`handbook`（一键生成离线手册）。
+  - 新增离线手册 [`docs/零基础AI工程化手册.md`](docs/零基础AI工程化手册.md)，并升级 `templates/term.md` 与 `templates/lesson.md`。
+- **Python 测试文件 AST 深度防篡改（`tools/auditlib/change_ast_tamper.py`）**：
+  - 纯标准库 `ast` 内存重建 diff 前后语法树（兼容干净基线 `--diff` 与已修改工作区），精准拦下：`tautology_assertion`（`assert True`/`assert 1`/`assert x == x`/`self.assertTrue(True)` 等永真断言，绝不误伤 `assert False`）、`swallowed_assertion_error`（`try/except` 吞掉断言或异常且不重抛）、`empty_test_body`（空壳测试）、`early_return_bypass`（提前 `return` 跳过断言），以及精确 AST 级 `fewer_tests`/`fewer_assertions`/`added_test_skips`（支持多行装饰器）。
+  - `AIAUD004` SARIF 附带真实行号；`examples/catch-ai-cheating-demo/run_demo.py` 升级为 **4/4 现场抓包陷阱**。
+- **真正独立的 `pip install .` 打包体验**：
+  - `pyproject.toml` 通过 `[tool.setuptools.data-files]` 随包分发 `rubric/`、`learning/glossary.jsonl`、`templates/`、`skills/ai-audit/` 与 `AGENTS.md` 到 `share/ai-audit/`。
+  - `core_base.py` 新增 `IS_REPO_CHECKOUT` / `ASSET_HOME` / `DEFAULT_STATE_HOME` / `resolve_asset()`，脱离源码仓库安装后默认写入 `~/.ai-audit`（或 `$AI_AUDIT_HOME`），绝不写 `site-packages/`，且不破坏显式空 `--home` 单元测试的缺失报错语义。
+- **人类可读 CLI 摘要（`tools/auditlib/human_fmt.py`）**：`precheck`、`deliverable-check`、`review-change collect`、`review-change adjudicate`、`score` 支持 `--human` 输出一屏中文摘要（默认仍输出 JSON）。
+- **扩充公开真实开源基准 `bench/real-world/`（12 → 16 案例，8 好 / 8 坏）**：新增 `packaging-good-nested-markers`、`packaging-good-marker-backslash`、`tomli-ast-tautology-tamper-bad`（AST 永真断言替换）、`click-gate-tamper-bad`（`gate_tamper` 场景：`# ruff: noqa` + `@pytest.mark.skip`）。
+
 ## v1.20.0 — 2026-12-30
 
 围绕「好 AI 和坏 AI 都能稳跑通、极限稳定但不过度工程化、产出符合主人标准」做四项零依赖升级：

@@ -31,9 +31,9 @@
 | **入口** | Agent Skill · CLI（`auditkit`）· 纯标准库 MCP stdio server · GitHub Action |
 | **三分数** | **A** 工程成熟度 / **B** 产出符合度 / **C** 工程适配度（含 OE 过度工程化 / UG 欠工程化）；三分数并列呈现，综合分仅作参考 |
 | **证据** | E0 文档声明 → E1 代码/配置 → E2 可重复测试/静态检查 → E3 真实产出 → E4 持续业务效果；没证据写未验证 |
-| **主闭环** | 审计 → 最小改造 → 验证；按需教学；调研 → 受控自我迭代；私有项目 → 安全开源 |
-| **运行环境** | Python 3.12+；核心确定性工具仅用标准库 |
-| **当前版本** | `v1.20.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **主闭环** | 审计 → 最小改造 → 验证；零基础 AI 工程化大白话教学；私有项目 → 安全开源 |
+| **运行环境** | Python 3.12+；核心确定性工具仅用标准库（支持 `pip install .` 独立安装，随包自带词表/模板/rubric） |
+| **当前版本** | `v2.0.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 四矩阵全量测试 + 开源发布只读自检 |
 
 ## 为什么不是“又一个 AI code review”？
@@ -42,30 +42,27 @@
 |---|---|
 | 给建议、靠感觉、难以复核 | 每条结论绑定证据分级与文件/行号位置，写进 `evidence.jsonl` |
 | 评完就完 | 先冻结验收标准与固定样本（B 类），再用 `evaluate --apply` 绑定复算 |
-| 改代码靠自信 | `review-change` 在临时副本用真基线跑 before/after 测试；回归、越界、密钥、测试削弱/偷加 `skip`、改闸门配置、全局 lint 屏蔽与假回归测试（`--check-new-tests-fail`）硬门禁 |
+| 改代码靠自信 | `review-change` 在临时副本用真基线跑 before/after 测试；回归、越界、密钥、测试削弱/偷加 `skip`、Python AST 级假断言（`assert True`）/吞错/空壳测试、改闸门配置、全局 lint 屏蔽与假回归测试（`--check-new-tests-fail`）硬门禁 |
 | 谁都能关单 | findings 关单必须非作者独立复核（`closed_by_review`），作者自查不算 |
 | 追热词、堆框架 | 默认只读；五问反证；明确“可以保持不变”的部分；不过度工程化 |
 | 把项目越改越重 | 只补最必要的那几处；核心流程零第三方运行时依赖 |
 
-## 四条主闭环
+## 三条主闭环
 
 ```mermaid
 flowchart LR
-    A["① 审计 → 最小改造 → 验证"] --> B["② 按需教学<br/>让人看懂、判断、接手"]
-    B --> C["③ 调研 → 受控自我迭代<br/>候选 / 沙盒 / 独立复核 / 合并"]
-    C --> D["④ 私有项目 → 安全开源<br/>清洗 / 复扫 / 人工确认"]
-    A -.-> E["证据底座<br/>E0–E4 · L0–L4 · 独立复核 · review-change"]
+    A["① 审计 → 最小改造 → 验证"] --> B["② 零基础 AI 工程化教学<br/>听懂黑话、反问 AI、夺回主动权"]
+    B --> C["③ 私有项目 → 安全开源<br/>清洗 / 复扫 / 人工确认"]
+    A -.-> E["证据底座<br/>E0–E4 · L0–L4 · 独立复核 · review-change AST"]
     B -.-> E
     C -.-> E
-    D -.-> E
 ```
 
-1. **工程化审计 → 最小必要改造 → 验证**：按 [`AGENTS.md`](AGENTS.md) 先看清事实和真实产出，再分 A/B/C 评估；改造前逐项回答五问（解决什么真实问题、实际怎么用、删了会坏什么、有无更简单替代、新增多少成本），写清哪些**可以保持不变**。默认 AUDIT 只读；只有用户明确授权才进入 IMPLEMENT，实施前有范围守卫/备份，实施后用同一验收标准验证，可回滚。
-2. **边审边学**：按需课堂、术语库和贴着当前项目的实例，解释“为什么改、这个术语是什么、有没有更简单办法”；不把报告强行变教材，也不在普通审计末尾自动开课。
-3. **联网调研 → 受控自我迭代**：`auditkit intake` / `patrol` 把外部资料变成候选，经出处/查重核验、临时沙盒、非作者独立复核、备份合并后才进入知识库；网页一律是不可信输入，**不自动改规则**。
-4. **私有项目 → 安全开源**：`auditkit opensource` 默认只读演练，`--apply` 才在全新 staging 目录做敏感信息/本地路径扫描、脱敏、LICENSE/README/`.gitignore` 整理与复扫；不导入私有 git 历史，复扫不通过就清掉输出。扫描器不保证“零泄漏”，是否开源由人判断。
+1. **工程化审计 → 最小必要改造 → 验证**：按 [`AGENTS.md`](AGENTS.md) 先看清事实和真实产出，再分 A/B/C 评估；改造前逐项回答五问，写清哪些**可以保持不变**。默认 AUDIT 只读；授权后才进入 IMPLEMENT，支持范围守卫、备份回滚与沙盒前后对比。
+2. **零基础 AI 工程化教学（按需）**：专为不懂英语、不懂编程、不懂工程化的普通人打造——内置 **6 阶段 67 词**大白话词表（中文谐音 + 生活类比 + AI 常见原话 + **反忽悠灵魂反问** + 随堂自测 + 一手权威出处），支持学习路线、查词精讲、**AI 黑话实时翻译机**（`auditkit learn translate`）与离线手册 [`docs/零基础AI工程化手册.md`](docs/零基础AI工程化手册.md)。普通审计默认不主动开课，需要时随时调。
+3. **私有项目 → 安全开源**：`auditkit opensource` 默认只读演练，`--apply` 才在全新 staging 目录做敏感信息/本地路径扫描、脱敏、LICENSE/README/`.gitignore` 整理与复扫；不导入私有 git 历史，复扫不通过就清掉输出。
 
-每条主路径的可复验命令、实际输出与边界：[`docs/四条主闭环复验.md`](docs/四条主闭环复验.md)。
+> v2.0.0 主动切除了 4 块偏离主线的冗余支线（`intake/patrol`、`selfgap`、`sonar/hotspots/external-review`、老合成基准/`housekeeping`），把工具瘦身回锋利聚焦的核心裁判。
 
 ## 案例与数据
 
@@ -84,17 +81,17 @@ flowchart LR
 git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
-python examples/catch-ai-cheating-demo/run_demo.py   # 10 秒看 3 个 AI 翻车陷阱被 0 Token 当场抓包
-pip install -e .                                     # 可选：零第三方运行时依赖，注册 auditkit / ai-audit / ai-audit-mcp
+python examples/catch-ai-cheating-demo/run_demo.py   # 10 秒看 4 个 AI 翻车陷阱（含 AST 假断言/吞错）被 0 Token 当场抓包
+pip install .                                        # 零第三方运行时依赖，随包自带 rubric/模板/67 词表，任意目录开箱即用
 
-python tools/auditkit.py integrate install    # 安装共享 Skill/CLI（不擅自改 harness 配置）
-python tools/auditkit.py integrate status
-python tools/auditkit.py precheck --target /path/to/your-project                                                        # 1. 秒级只读预检（0 Token，自动建档生成 profile.json）
-python tools/auditkit.py deliverable-check --dir /path/to/outputs                                                       # 2. 确定性交付物验货（抓空/TODO/破JSON/空章节）
-python tools/auditkit.py acceptance --slug my-project --must "每份输出含真实来源" --must "无占位符或空内容" --only-custom  # 3. 用人话冻结主人标准
-python tools/auditkit.py review-change collect --target /path/to/your-project --goal "修复导出"                          # 4. 改动防作弊门禁
+python tools/auditkit.py learn path                                                                                     # 零基础 6 阶段学习路线
+python tools/auditkit.py learn translate --text "我加了 mock 跑完回归测试，准备提 PR 过 CI"                              # AI 黑话实时翻译成人话
+python tools/auditkit.py precheck --target /path/to/your-project --human                                                # 秒级只读体检（加 --human 看中文摘要）
+python tools/auditkit.py deliverable-check --dir /path/to/outputs --human                                               # 确定性交付物验货
+python tools/auditkit.py acceptance --slug my-project --must "每份输出含真实来源" --must "无占位符或空内容" --only-custom  # 用人话冻结主人标准
+python tools/auditkit.py review-change collect --target /path/to/your-project --goal "修复导出" --human                  # 改动防作弊门禁
 python tools/auditkit.py review-change verify --cr-id <cr_id> --command "python -m pytest -q" --check-new-tests-fail --approve <确认人>
-python tools/auditkit.py review-change adjudicate --cr-id <cr_id>                                                       # 0=PASS 1=FAIL 2=BLOCKED
+python tools/auditkit.py review-change adjudicate --cr-id <cr_id> --human                                               # 0=PASS 1=FAIL 2=BLOCKED
 ```
 
 然后把这句话交给你的编码 Agent（Claude Code、Codex、Cursor、Gemini CLI、Kimi、MiniMax Code、WorkBuddy、ZCode 等均可）：
@@ -128,10 +125,10 @@ python tools/auditkit.py round      --slug my-project --save --note "首轮审�
 | **Agent 工程实践线索** | 12 类只读线索：tool_contract、bounded_loop、trajectory_eval、eval_isolation、memory_governance、human_approval、deterministic_gate，以及 architecture_fitness、actionable_feedback、harnessability、multi_trial_eval、grader_calibration | `deepchecks` → `agent_practice` |
 | **编码 Agent 护栏** | 指令文件体积、`.claude/settings*.json` allow/deny、hooks 脚本引用、CI PR 触发、CODEOWNERS；v1.17 起含 MCP 配置与 Skill 脚本引用只读线索 | `agentchecks` |
 | **产出验收（B 类）** | 冻结准则（含 `--must`/`--checklist`/`--only-custom`）与边界样本、`deliverable-check` 一键确定性验货、`evaluate --apply` 绑定回写 | `acceptance` · `deliverable-check` · `evalset` · `evaluate` |
-| **改动评审** | 路径/密钥/测试削弱/越界硬门禁；临时副本真基线 before/after 测试；规则裁决与语义定稿；SARIF 输出 | `review-change` · `ai_bridge.py` · MCP |
-| **受控知识更新** | 外部资料候选 → 出处/查重 → 沙盒 → 非作者复核 → 合并/回滚；`patrol` 只产候选 | `intake` |
+| **改动评审** | 路径/密钥/测试削弱/Python AST 假断言与吞错/越界硬门禁；临时副本真基线 before/after 测试；规则裁决与语义定稿；SARIF 输出 | `review-change` · `ai_bridge.py` · MCP |
+| **零基础教学引擎** | 6 阶段 67 词（谐音/类比/AI 原话/反忽悠反问/自测/一手出处）；黑话实时翻译机与离线手册 | `learn` · `teaching` · `glossary` · MCP `explain_terms` |
 | **安全开源** | 只读演练 → staging 清洗/脱敏/复扫；不导入私有历史、不自动发布 | `opensource` |
-| **按需教学** | 术语库与课堂模板；仅用户点名或要求讲透时触发 | `teaching` · `glossary` |
+| **人类可读 & 独立安装** | `--human` 输出中文一屏摘要（默认 JSON 不变）；`pip install .` 脱离源码仓开箱即用 | `--human` · `pip install .` |
 | **跨环境接入** | Skill + CLI + 纯标准库 MCP stdio server；任何 harness 都调用同一确定性内核 | `integrate` |
 
 ![review-change 沙盒评审演示](docs/assets/review-change-demo.gif)
@@ -151,7 +148,7 @@ flowchart TB
     R -->|用户明确授权| I["IMPLEMENT<br/>authorize · baseline · plan"]
     I --> V["review-change verify<br/>临时副本 before / after 测试"]
     V --> C["findings 非作者独立复核<br/>closed_by_review"]
-    R --> T["按需教学 / intake 受控更新 / opensource 安全开源"]
+    R --> T["零基础教学 / opensource 安全开源"]
 ```
 
 - **A** 工程成熟度（需求、架构、数据、可靠性、测试、安全、可观测、运维、文档、资源效率）；
@@ -164,8 +161,7 @@ flowchart TB
 - **证据不伪造**：E0 文档声明最高只到 L1，E1 代码/配置最高 L2，E2 可重复测试/静态检查与 E3 真实产物最高 L3，E4 持续业务效果才可到 L4；没证据写未验证，覆盖不足不冒充完整审计。
 - **独立复核与反手改**：findings 关单必须非作者复核；B 类产出等级/证据由 `evaluate` 原始结果复算并绑定，手改会被拒绝；独立性分档如实披露。
 - **确定性改动门禁**：`review-change` 在临时 before/after 副本里用真基线跑测试，按路径/密钥/测试削弱/回归/架构冲击给出 PASS / FAIL / BLOCKED；`adjudicate` 不接收调用方 verdict，未验证或命令没跑出测试时 fail-closed。
-- **公开可核验**：CI 在 Ubuntu/Windows × Python 3.12/3.14 四矩阵运行全量测试（含 e2e 与 Go 沙盒用例；v1.19.0 本地实测非 e2e **422 项通过、1 项跳过**，本机无 Go 工具链跳过真实 Go 沙盒用例、非 e2e 共收集 423 项，另有 2 项 intake e2e 沙盒测试在干净基线副本实测通过）；12 个真实开源改动基准、公开运行记录与未完成项见 [`CHANGELOG.md`](CHANGELOG.md)、[`bench/real-world/README.md`](bench/real-world/README.md)、[`docs/外部评审与回应.md`](docs/外部评审与回应.md)。
-- **可选外部补强**：`review-change external-review` 只导入用户自己跑的 OpenCodeReview JSON 当候选线索；`hotspots` 借公开热点方法给只读排查顺序；`sonar` 把用户自己跑的 SonarQube 结果汇总成只读体检灯。三者都不改评分/门禁，边界见 [`docs/竞品吸收-首版.md`](docs/竞品吸收-首版.md)。
+- **公开可核验**：CI 在 Ubuntu/Windows × Python 3.12/3.14 四矩阵运行全量测试；16 个真实开源改动基准（含 `test_tamper` AST 假断言与 `gate_tamper` 闸门屏蔽）、公开运行记录与未完成项见 [`CHANGELOG.md`](CHANGELOG.md)、[`bench/real-world/README.md`](bench/real-world/README.md)、[`docs/外部评审与回应.md`](docs/外部评审与回应.md)。
 
 ## 明确不做什么
 
@@ -181,14 +177,13 @@ flowchart TB
 |---|---|
 | 执行规程与硬约束 | [`AGENTS.md`](AGENTS.md) |
 | 全部命令、参数与数据格式 | [`docs/命令参考.md`](docs/命令参考.md) |
-| 专项流程（编码 Agent 护栏、验收、授权实施、教学/增量、intake、跨环境） | [`docs/专项规程.md`](docs/专项规程.md) |
+| 专项流程（编码 Agent 护栏、验收、授权实施、教学/增量、跨环境） | [`docs/专项规程.md`](docs/专项规程.md) |
 | 架构设计与取舍 | [`docs/架构设计报告.md`](docs/架构设计报告.md) · [`PROJECT.md`](PROJECT.md) |
 | 真实案例 | [`docs/案例-下载目录整理器.md`](docs/案例-下载目录整理器.md) · [`docs/案例-真实项目审计.md`](docs/案例-真实项目审计.md) |
 | Agent / Harness 只读自检清单 | [`docs/Agent-Harness自检清单.md`](docs/Agent-Harness自检清单.md) |
 | 改动评审与 SARIF / GitHub Action | [`docs/SARIF与GitHubAction.md`](docs/SARIF与GitHubAction.md) |
-| 四条主闭环复验记录 | [`docs/四条主闭环复验.md`](docs/四条主闭环复验.md) |
-| 外部评审、回应与吸收边界 | [`docs/外部评审与回应.md`](docs/外部评审与回应.md) · [`docs/竞品吸收-首版.md`](docs/竞品吸收-首版.md) |
-| 调研源与巡检清单（v1.17） | [`docs/知识源与巡检清单.md`](docs/知识源与巡检清单.md) |
+| 零基础 AI 工程化大白话速查手册（67 词） | [`docs/零基础AI工程化手册.md`](docs/零基础AI工程化手册.md) |
+| 外部评审与回应 | [`docs/外部评审与回应.md`](docs/外部评审与回应.md) |
 | 版本与变更记录 | [`CHANGELOG.md`](CHANGELOG.md) |
 
 ## 开发与验证

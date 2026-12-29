@@ -4,11 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-audit"
-version = "1.20.0"
-description = "AI 工程审计、优化与教学系统：证据驱动的只读审计、授权后最小改造、独立复核校准"
+version = "2.0.0"
+description = "AI 工程审计、防作弊门禁与零基础教学系统：证据驱动的只读审计、AST 防篡改、主人验收与大白话学习引擎"
+readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "金科" }]
+keywords = ["ai-audit", "code-review", "agent", "guardrails", "testing", "ast", "mcp", "education"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.urls]
+Homepage = "https://github.com/jinke-dev/ai-audit"
+Repository = "https://github.com/jinke-dev/ai-audit"
+Issues = "https://github.com/jinke-dev/ai-audit/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-xdist>=3"]
@@ -22,3 +39,12 @@ ai-audit-mcp = "mcp_server:main"
 package-dir = { "" = "tools" }
 packages = ["auditlib"]
 py-modules = ["auditkit", "ai_bridge", "mcp_server", "mcp_job_worker"]
+
+[tool.setuptools.data-files]
+"share/ai-audit/rubric" = ["rubric/rubric.v1.json", "rubric/acceptance.v1.json"]
+"share/ai-audit/rubric/history" = ["rubric/history/*.json"]
+"share/ai-audit/learning" = ["learning/glossary.jsonl"]
+"share/ai-audit/templates" = ["templates/*.md"]
+"share/ai-audit/skills/ai-audit" = ["skills/ai-audit/SKILL.md"]
+"share/ai-audit/skills/ai-audit/references" = ["skills/ai-audit/references/*.md"]
+"share/ai-audit" = ["AGENTS.md"]

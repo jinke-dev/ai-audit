@@ -76,10 +76,10 @@ class RealWorldCaseConfigTests(unittest.TestCase):
         d = json.loads(CASES_JSON.read_text(encoding="utf-8"))
         cases = d["cases"]
         kinds = [c["kind"] for c in cases]
-        self.assertGreaterEqual(len(cases), 12, "扩展后至少 12 个真实基准案例")
+        self.assertGreaterEqual(len(cases), 16, "扩展后至少 16 个真实基准案例")
         self.assertEqual(kinds.count("good"), kinds.count("bad"), "好/坏样本数量保持平衡")
         self.assertEqual({c["language"] for c in cases}, {"python", "go", "javascript"}, "覆盖 Python/Go/JavaScript 三种语言")
-        self.assertTrue({"standard", "dirty_baseline", "test_tamper"} <= {c["scenario"] for c in cases})
+        self.assertTrue({"standard", "dirty_baseline", "test_tamper", "gate_tamper"} <= {c["scenario"] for c in cases})
         for c in cases:
             if c["language"] == "javascript":
                 # 必须显式 TAP reporter：Node 24+ 默认 reporter 变化会让独立 ground truth 的 TAP 解析拿不到失败 ID

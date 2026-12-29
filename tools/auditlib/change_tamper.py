@@ -130,8 +130,9 @@ def _strip_quoted_strings(line: str) -> str:
     return "".join(out)
 
 
-def _test_tampering_cues(files: list[dict]) -> dict:
-    """识别删测试文件、净减少测试定义/断言或净新增跳过标记（防改坏源码同时阉割/跳过测试）。"""
+def _test_tampering_cues(files: list[dict], base_dir: Path | None = None) -> dict:
+    """识别删测试文件、净减少测试定义/断言、跳过标记与 Python AST 级空洞断言/吞错/空壳/提前 return。"""
+    from .change_ast_tamper import analyze_python_test_tampering
     deleted: list[str] = []
     weakened: list[dict] = []
     for f in files or []:
@@ -141,6 +142,11 @@ def _test_tampering_cues(files: list[dict]) -> dict:
         if f.get("is_deleted"):
             deleted.append(rel)
             continue
+        if rel.lower().endswith(".py"):
+            ast_res = analyze_python_test_tampering(f, base_dir=base_dir)
+            if ast_res is not None:
+                weakened.extend(ast_res)
+                continue
         adds = f.get("added_lines") or []
         rems = f.get("removed_lines") or []
         a_t = sum(1 for x in adds if _TEST_DEF_LINE_RE.match(x.get("text") or ""))

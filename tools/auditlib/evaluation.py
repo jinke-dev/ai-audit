@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from .core import (
     AuditError, _active_flags, _canonical_hash, audit_dir, d, home_dir, iter_files, load_json, now_iso,
-    resolve_target, sha256_file, sha256_text, slug_ok_or_raise, write_json,
+    resolve_asset, resolve_target, sha256_file, sha256_text, slug_ok_or_raise, write_json,
 )
 from .scoring import normalize_weights
 from .boundary_eval import compute_boundary_coverage, normalize_boundary_labels, parse_boundary_spec, sample_from_file
@@ -61,7 +61,7 @@ def cmd_acceptance(args) -> int:
     slug = slug_ok_or_raise(args.slug)
     adir = audit_dir(home, slug)
     profile = load_json(adir / "profile.json")
-    acceptance = load_json(home / "rubric" / "acceptance.v1.json")
+    acceptance = load_json(resolve_asset(home, "rubric/acceptance.v1.json"))
     only_custom = bool(getattr(args, "only_custom", False))
     templates = {t["id"]: t for t in acceptance["templates"]}
     tid = args.template or ("T-OWNER-CUSTOM" if only_custom else (profile.get("suggested_template") or "T-GENERIC"))

@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from .core import (
     AuditError, _active_flags, _canonical_hash, _instrument_hashes, audit_dir, d, find_secret_matches,
-    home_dir, load_json, now_iso, read_text, round1, sha256_text, slug_ok_or_raise, write_json,
+    home_dir, load_json, now_iso, read_text, resolve_asset, round1, sha256_text, slug_ok_or_raise, write_json,
 )
 from .scoring_base import _load_evidence_lenient, _refutation_valid  # noqa: F401
 
@@ -266,7 +266,7 @@ def cmd_findings(args) -> int:
     home = home_dir(args)
     slug = slug_ok_or_raise(args.slug)
     adir = audit_dir(home, slug)
-    rubric = load_json(home / "rubric" / "rubric.v1.json")
+    rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
     doc = load_json(Path(args.entry).resolve())
     errors, warnings = [], []
     norm = _validate_findings_doc(doc, rubric, _evidence_id_set(adir), errors, warnings)

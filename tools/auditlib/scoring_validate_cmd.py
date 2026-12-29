@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from .core import (
     AuditError, _active_flags, _canonical_hash, _instrument_hashes, audit_dir, d, find_secret_matches,
-    home_dir, load_json, now_iso, read_text, round1, sha256_text, slug_ok_or_raise, write_json,
+    home_dir, load_json, now_iso, read_text, resolve_asset, round1, sha256_text, slug_ok_or_raise, write_json,
 )
 from .scoring_validate import REPORT_TITLES, _check_evidence_links, _iter_scoring_items, _load_evidence, _validate_proportionality_section, _validate_structure  # noqa: F401
 from .scoring_findings import _validate_findings_doc  # noqa: F401
@@ -60,7 +60,7 @@ def _validate_implement_kind(home: Path, adir: Path, slug: str, args) -> tuple[l
 
     ev_map = _load_evidence(adir / "evidence.jsonl", errors, warnings)
     ev_ids = set(ev_map.keys())
-    rubric_path = home / "rubric" / "rubric.v1.json"
+    rubric_path = resolve_asset(home, "rubric/rubric.v1.json")
     if not rubric_path.exists():
         errors.append(f"缺少 rubric/rubric.v1.json，无法校验 findings 规则与结构: {rubric_path}")
     else:
@@ -158,7 +158,7 @@ def cmd_validate(args) -> int:
         return 1
 
     scoring = load_json(adir / "scoring.json")
-    rubric = load_json(home / "rubric" / "rubric.v1.json")
+    rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
     acceptance = load_json(adir / "acceptance.json")
     profile_path = adir / "profile.json"
     profile = load_json(profile_path) if profile_path.exists() else {}

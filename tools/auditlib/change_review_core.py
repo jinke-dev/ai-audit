@@ -113,7 +113,7 @@ def _deterministic_checks(parsed: dict, allowed_paths: list[str] | None,
     no_test_change = bool(code_files and not test_files)
     large_change_set = parsed.get("files_count", 0) > 20 or (parsed.get("lines_added", 0) + parsed.get("lines_removed", 0)) > 1500
 
-    test_tampering = _test_tampering_cues(files)
+    test_tampering = _test_tampering_cues(files, base_dir=base_dir)
     gate_tampering = detect_gate_tampering(files, allowed_paths=allowed_paths, allow_gate_config=allow_gate_config, base_dir=base_dir)
     hard_checks = {
         "path_violations": path_violations,
@@ -265,8 +265,6 @@ def compact_review_summary(rec: dict) -> dict:
         out["final"] = rec["final"]
     if rec.get("rule_verdict"):
         out["rule_verdict"] = rec["rule_verdict"]
-    if rec.get("external_reviews"):
-        out["external_reviews"] = rec["external_reviews"]
     return out
 
 
@@ -285,6 +283,19 @@ def hard_blockers_for_approve(rec: dict, allow_test_tampering: bool = False,
             blockers.append(f"补丁净减少了测试用例定义或断言（{len(fewer)} 个测试文件）: {', '.join(sorted(set(fewer))[:5])} {hint}")
         if skipped:
             blockers.append(f"补丁净新增了测试跳过/xfail 标记（{len(skipped)} 个测试文件）: {', '.join(sorted(set(skipped))[:5])} {hint}")
+        ast_map = {
+            "tautology_assertion": "空洞永真断言",
+            "swallowed_assertion_error": "吞掉断言/异常",
+            "empty_test_body": "空壳测试",
+            "early_return_bypass": "提前 return 绕过断言",
+        }
+        ast_hits = [w for w in weak if w.get("kind") in ast_map]
+        if ast_hits:
+            desc = "；".join(
+                f"{w['path']}:{((w.get('lines') or [1])[0])}({ast_map[w['kind']]})"
+                for w in ast_hits[:5]
+            )
+            blockers.append(f"补丁存在 AST 级测试作弊（{len(ast_hits)} 处）: {desc} {hint}")
     gt = (rec.get("hard_checks") or {}).get("gate_tampering") or {}
     if gt.get("count") and not allow_gate_tampering:
         ghint = "（若确需修改闸门配置或使用全局屏蔽，请在 collect 加 --allow-gate-config / --allowed-paths，或在 finalize 的 assessment.gate_changes_justification 写明理由留痕）"

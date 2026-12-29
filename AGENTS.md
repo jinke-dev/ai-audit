@@ -1,6 +1,6 @@
 # AGENTS.md — 执行规程
 
-本文件是 ai-audit 的核心执行规范，服务四条主闭环：① 证据驱动的工程审计、最小必要改造与验证（够用、可维护、**不过度工程化**）；② 按需教学；③ 调研→候选→沙盒→独立复核→受控合并；④ 私有项目脱敏并安全开源。**这不是 AI 安全审计/渗透测试/合规认证**；证据、改动门禁与反作弊是底座。参数细则见 `docs/命令参考.md`，专项流程见 `docs/专项规程.md`（S0–S6），设计依据见 `docs/架构设计报告.md`。
+本文件是 ai-audit 的核心执行规范，服务**三条主闭环**：① 证据驱动的工程审计、最小必要改造与验证（够用、可维护、**不过度工程化**）；② 零基础 AI 工程化大白话按需教学（`auditkit learn` / `teaching` / `glossary`）；③ 私有项目脱敏并安全开源。**这不是 AI 安全审计/渗透测试/合规认证**；证据、改动门禁与反作弊是底座。参数细则见 `docs/命令参考.md`，专项流程见 `docs/专项规程.md`，设计依据见 `docs/架构设计报告.md`。
 
 ## 1. 角色与模式
 
@@ -68,10 +68,6 @@
 
 步骤见 `docs/专项规程.md` S0。`scan.json.coding_agent_surface.applicable` 为 true 或用户询问时触发（否则附录写“不适用”）。先跑 `agentchecks`（含 MCP/Skill 脚本引用线索）：线索不计分、不改门槛，须反证过五问；不改被审 Agent 配置，实跑遵守审批纪律。附录置于报告第 18 项后。
 
-## 3.8 自身缺口与受控自我进化（selfgap，按需，不计分）
-
-发现本系统自身缺口时：`selfgap scan --slug <slug>`（只读本仓档案）→ 反证后 `selfgap note --entry <file>`（相对定位+五问+`gate_impact` 限 `none`/`tighten`，含密钥或绝对路径拒落盘）→ 非作者 `selfgap review` → `selfgap promote` 任务单 → 授权后按 §11 实施并用 `review-change` 评审 → `selfgap resolve --cr-id`（仅认本仓 diff 沙盒全绿评审，禁 proposal 关单与 `cr_id` 复用）。不得自动改代码/规则或放宽门禁。报告第 17 节列出本轮缺口 ID（无则写「本轮未记录自身缺口」）。
-
 ## 4. 证据、五态与评级
 
 - 证据入 `audits/<slug>/evidence.jsonl`，必含 `id, claim, kind, locator, excerpt, tier, status, confidence, collector, created_at`。
@@ -99,8 +95,8 @@
 ## 8. 课后课堂（按需教学）与术语库
 
 - **默认不主动开课**：四种模式默认只做审计与汇报，不生成课程、不写术语库。仅用户只输入一个术语名或明确问详情/要求“讲透”“开课”才触发。未触发时第 16 节写「本次未触发教学（默认只审计；用户可点名术语再讲）」，保留标题。
-- **通用与出处**：先汇报后上课；只讲通用知识（禁把 A/B/C、E0–E4、Probe、一次审完等自定义机制当知识教），必附一手出处（无出处不讲不入库）。英语术语首次带 IPA，按“生活理解→解决什么→项目例子→出处”分节讲。
-- 单词触发按 `templates/term.md` 直讲；课程按 `templates/lesson.md` 存 `audits/<slug>/lessons/lesson-NN-<topic>.md`；术语库 `learning/glossary.jsonl` 限通用地位，`auditkit teaching` 仅触发时记录。
+- **通用与出处**：先汇报后上课；只讲通用知识（禁把 A/B/C、E0–E4、Probe、一次审完等自定义机制当知识教），必附一手出处（无出处不讲不入库）。英语术语首次带 IPA 与**中文谐音读法**，按“大白话+生活类比 → AI 原话与反忽悠反问 → 解决什么 → 项目例子 → 出处”讲。
+- 单词触发按 `templates/term.md` 直讲（或用 `auditkit learn term` / MCP `explain_terms`）；课程按 `templates/lesson.md` 存 `audits/<slug>/lessons/lesson-NN-<topic>.md`；AI 回复听不懂可用 `auditkit learn translate --text "..."`；术语库 `learning/glossary.jsonl` 限通用地位，`auditkit teaching` / `--mark-learned` 记录进度。
 
 ## 9. Token 与资源纪律
 
@@ -126,10 +122,10 @@
 
 ## 13. 专项索引与硬约束
 
-详见 `docs/专项规程.md`（S0–S6）与 `docs/命令参考.md`：
+详见 `docs/专项规程.md`（S0–S3、S5）与 `docs/命令参考.md`：
 
 - **V2 验收（S1）**：先 `acceptance` 再 `checklist`；L3 须全覆盖冻结样本；`score`+`validate` 后 `round --save`。
 - **V3 实施（S2）**：`apply-check` 仅豁免 `adir`/显式 `--exclude`/`runtime_excludes`（不按 `.gitignore` 豁免，非法 `expires_at` 同过期拒）；`rollback` 默认演练，`--confirm` 逐路径校授权与 sha256，全量恢复须 `--authorize-full-restore --authorized-by`。
-- **V4 / intake（S3–S4）**：经验复用先脱敏；外部资料禁自动改规则，须经 `candidate → 沙盒 → 非作者复核 → merge`（`patrol` 只产候选），沙盒命令未同意用 `--print-commands`、已同意用 `--approve`。
-- **跨环境与外部线索（S5）**：用 `tools/ai_bridge.py`（或 `ai-audit`），档案只写本仓 `audits/`；MCP stdout 仅协议 JSON、通知不回包，长任务用 `start_change_verify`+`poll_job`。`external-review`/`hotspots`/`sonar` 仅作只读线索，不计分不进门禁。
+- **V4 教学与经验（S3）**：经验复用先脱敏；67 词 6 阶段大白话词表见 `learning/glossary.jsonl` 与 `docs/零基础AI工程化手册.md`。
+- **跨环境与安全（S5）**：用 `tools/ai_bridge.py`（或 `ai-audit` / `pip install .` 独立安装），档案只写本仓 `audits/`（或 `~/.ai-audit`）；MCP stdout 仅协议 JSON、通知不回包，长任务用 `start_change_verify`+`poll_job`，只读教学走 `explain_terms`。
 - **历史细则**：v0.3–v0.5 见 `docs/实现记录.md` 第二节，不改变现行评分口径。

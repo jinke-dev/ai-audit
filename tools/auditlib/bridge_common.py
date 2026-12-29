@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .core import AuditError, TOOL_HOME, load_json, now_iso, resolve_target, slug_ok_or_raise, walk_and_hash, write_json
+from .core import AuditError, IS_REPO_CHECKOUT, TOOL_HOME, load_json, now_iso, resolve_target, slug_ok_or_raise, walk_and_hash, write_json
 
 AI_AUDIT_HOME = TOOL_HOME.resolve()
 
@@ -42,8 +42,9 @@ def pick_python_interpreter(preferred: str | None = None) -> str:
         if key in seen:
             continue
         seen.add(key)
+        probe = [cand, str(tool_py), "--version"] if IS_REPO_CHECKOUT else [cand, "-m", "auditkit", "--version"]
         try:
-            p = subprocess.run([cand, str(tool_py), "--version"], capture_output=True, text=True, timeout=8)
+            p = subprocess.run(probe, capture_output=True, text=True, timeout=8)
             if p.returncode == 0 and "auditkit" in (p.stdout or ""):
                 return str(Path(cand).resolve())
         except (OSError, subprocess.SubprocessError):

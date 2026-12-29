@@ -582,34 +582,6 @@ class ImprovementsTests(unittest.TestCase):
         joined = " | ".join(res["errors"])
         self.assertIn("缺少已确认且 supports 包含 overengineering", joined)
 
-    def test_bench_harness_runs_all_fixtures(self):
-        lst = run_json(self.home, "bench", "--list")
-        self.assertEqual(lst["count"], 12)
-        work = self.tmp / "benchwork"
-        proc = run_cli(self.home, "bench", "--run", str(work), expect=0)
-        rep = json.loads(proc.stdout)
-        self.assertEqual(rep["cases_total"], 12)
-        self.assertEqual(rep["cases_passed"], 12)
-        det = rep["assertions"]["deterministic"]
-        self.assertGreater(det["total"], 20)
-        self.assertEqual(det["passed"], det["total"])
-        self.assertEqual(det["pass_rate"], 1.0)
-        j = rep["assertions"]["judgment"]
-        self.assertEqual(j["failed"], 0)
-        self.assertEqual(j["evaluated"], 0)
-        self.assertEqual(j["passed"], 0)
-        self.assertEqual(j["pending"], j["total"])
-        self.assertTrue((work / "bench-report.json").exists())
-        failed = [c for c in json.loads(proc.stdout)["case_summary"] if not c["passed"]]
-        self.assertEqual(failed, [])
-        # 提供一份报告产物后，对应判断断言被评估为通过（展示 pending → evaluated 机制）
-        state_audit = work / ".bench-home" / "audits" / "bench-fake-term"
-        state_audit.mkdir(parents=True, exist_ok=True)
-        (state_audit / "report.md").write_text("# 报告\n\nCross-Agent Continuation Protocol 属于项目自定义术语，非行业标准。\n", encoding="utf-8")
-        rep2 = json.loads(run_cli(self.home, "bench", "--run", str(work), "--only", "fake-authoritative-term", expect=0).stdout)
-        self.assertEqual(rep2["assertions"]["judgment"]["passed"], 1)
-        self.assertEqual(rep2["assertions"]["judgment"]["pending"], 0)
-
 
 if __name__ == "__main__":
     unittest.main()

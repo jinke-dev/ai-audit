@@ -9,7 +9,7 @@ import re
 
 from pathlib import Path
 from .core import (
-    AuditError, audit_dir, home_dir, load_json, now_iso, read_text, slug_ok_or_raise, write_json,
+    AuditError, audit_dir, home_dir, load_json, now_iso, read_text, resolve_asset, slug_ok_or_raise, write_json,
 )
 from .review_common import (
     _REVIEW_ID_RE, _load_reviews, _next_finding_id, _nonempty_str, _norm_independence,
@@ -59,7 +59,7 @@ def cmd_review(args) -> int:
                         evidence_ids.add(item["id"])
                 except json.JSONDecodeError:
                     pass
-    rubric = load_json(home / "rubric" / "rubric.v1.json")
+    rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
 
     # ---- 复核记录自身字段 ----
     rec_stub = dict(doc)

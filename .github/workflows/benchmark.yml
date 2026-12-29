@@ -40,7 +40,7 @@ jobs:
       - name: Install pytest
         run: python -m pip install --upgrade pip pytest
 
-      - name: Run the 12 fixed cases on a GitHub-hosted runner
+      - name: Run the 16 fixed cases on a GitHub-hosted runner
         shell: bash
         env:
           PYTHONIOENCODING: utf-8

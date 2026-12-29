@@ -9,8 +9,8 @@ import re
 
 from pathlib import Path
 from .core import (
-    AuditError, _active_flags, audit_dir, home_dir, load_json, now_iso, redact_text, slug_ok_or_raise,
-    today_str,
+    AuditError, _active_flags, audit_dir, home_dir, load_json, now_iso, redact_text, resolve_asset,
+    slug_ok_or_raise, today_str,
 )
 
 GLOSSARY_STATUSES = {"industry_standard", "standard_spec", "common_practice"}
@@ -40,7 +40,7 @@ GLOSSARY_DEPTHS = {"deep", "brief"}
 
 
 def load_glossary(home: Path) -> list[dict]:
-    p = home / "learning" / "glossary.jsonl"
+    p = resolve_asset(home, "learning/glossary.jsonl")
     if not p.exists():
         return []
     out = []
@@ -106,6 +106,10 @@ def cmd_glossary(args) -> int:
         entry["depth"] = depth
         p = home / "learning" / "glossary.jsonl"
         p.parent.mkdir(parents=True, exist_ok=True)
+        if not p.exists():
+            seed_src = resolve_asset(home, "learning/glossary.jsonl")
+            if seed_src.exists() and seed_src.resolve() != p.resolve():
+                p.write_text(seed_src.read_text(encoding="utf-8"), encoding="utf-8")
         with p.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
         print(json.dumps({"added": entry["id"], "en": entry["en"], "status": status}, ensure_ascii=False))

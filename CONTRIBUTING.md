@@ -17,7 +17,7 @@ python tools/auditkit.py opensource        # 只读演练；blocking 必须为 0
 - **最小必要**：只改与问题直接相关的文件，不做无关重构、格式化或风格统一。
 - **核心零第三方依赖**：`tools/auditlib/` 的确定性能力只用 Python 标准库；测试可用 `pytest`。
 - **不削弱测试**：新增行为补回归测试；不要把已有断言删掉或放宽来换取通过。
-- **规则变更走受控流程**：`rubric/`、`learning/glossary.jsonl`、`learning/lessons.jsonl` 不直接手改；按 [`docs/专项规程.md`](docs/专项规程.md) 的 `intake` 候选 → 核验 → 沙盒 → 非作者复核 → 合并流程处理。
+- **规则变更必须带证据与独立复核**：修改 `rubric/`、`learning/glossary.jsonl` 或门禁规则时，必须附可核查出处、补充回归测试并通过非作者独立复核与 CI 门禁。
 - **不提交敏感信息**：不要提交密钥、真实用户数据、私有路径或 `.env`；测试里的假密钥用明显占位符或运行时拼接。
 - **诚实报告**：未运行的测试、未验证的范围、拿不到的数字如实写 `unknown` / 未验证，不编造结果。
 

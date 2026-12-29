@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDE_DIRS = {
     ".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
-    ".tox", ".bench-home", "audits", "dist", "node_modules", "venv", ".venv", ".eggs", "selfgaps",
+    ".tox", ".bench-home", "audits", "dist", "node_modules", "venv", ".venv", ".eggs",
 }
 EXCLUDE_FILE_PATTERNS = ("*.pyc", "*.pyo", "*.pyd", ".DS_Store", "Thumbs.db", "*~")
 

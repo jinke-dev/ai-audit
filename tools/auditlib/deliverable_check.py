@@ -292,6 +292,7 @@ def add_deliverable_check_parser(sub) -> None:
     dc.add_argument("--allow-empty-sections", action="store_true")
     dc.add_argument("--allow-secrets", action="store_true")
     dc.add_argument("--slug", help="可选：把验货结果归档到 audits/<slug>/deliverable-check.json")
+    dc.add_argument("--human", action="store_true", help="输出中文人话摘要而非 JSON")
     dc.set_defaults(func=cmd_deliverable_check)
 
 
@@ -306,5 +307,9 @@ def cmd_deliverable_check(args) -> int:
     }
     report = run_deliverable_check(files=args.files, dir_arg=args.dir_arg, spec_path=args.spec, overrides=ov,
                                    ext_arg=args.ext, limit=args.limit, home=home_dir(args), slug=args.slug)
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if getattr(args, "human", False):
+        from .human_fmt import format_deliverable_check_human
+        print(format_deliverable_check_human(report))
+    else:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["passed"] else 1

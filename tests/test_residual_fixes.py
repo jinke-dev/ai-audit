@@ -235,92 +235,6 @@ class CEvidenceAuthenticityTests(unittest.TestCase):
         self.assertEqual(res["scores"]["C"]["review_evidence_verified"], True)
 
 
-class BenchmarkCalibrationTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = Path(self._tmp.name)
-        self.home = make_home(self.tmp)
-
-    def tearDown(self):
-        self._tmp.cleanup()
-
-    def test_calibration_template_and_no_fabricated_metrics(self):
-        tpl = self.tmp / "calibration-template.json"
-        out = run_json(self.home, "bench", "--calibration-template", str(tpl))
-        self.assertEqual(out["cases"], 12)
-        self.assertEqual(out["decisions"], 26)
-        doc = json.loads(tpl.read_text(encoding="utf-8"))
-        self.assertEqual(len(doc["decisions"]), 26)
-        self.assertTrue(all(d["adjudication"] == "pending" for d in doc["decisions"]))
-        self.assertEqual(doc["reviewer"], "")
-
-        work = self.tmp / "benchwork"
-        rep = run_json(self.home, "bench", "--run", str(work))
-        j = rep["assertions"]["judgment"]
-        self.assertEqual(j["total"], 26)
-        self.assertEqual(j["pending"], 26)
-        self.assertEqual(j["calibrated"], 0)
-        self.assertEqual(j["uncalibrated"], 26)
-        self.assertIsNone(j["pass_rate"])
-        self.assertIsNone(j["calibrated_pass_rate"])
-        self.assertEqual(j["calibration"]["status"], "not_provided")
-        self.assertFalse(j["calibration_complete"])
-        # require-calibrated 在未完成真实评测/独立复核校准时必须失败
-        run_cli(self.home, "bench", "--run", str(work), "--require-calibrated", expect=1)
-
-    def test_calibration_rejects_pending_artifact_and_accepts_independent_review(self):
-        work = self.tmp / "benchwork"
-        run_json(self.home, "bench", "--run", str(work))
-        cal_pending = self.tmp / "cal-pending.json"
-        cal_pending.write_text(json.dumps({
-            "reviewer": "Jin", "reviewed_at": "2026-12-18T11:00:00+08:00",
-            "decisions": [{"case": "doc-rich-impl-missing", "assertion": "rel-external",
-                           "adjudication": "pass", "note": "看起来通过"}]}, ensure_ascii=False), encoding="utf-8")
-        proc = run_cli(self.home, "bench", "--run", str(work), "--only", "doc-rich-impl-missing",
-                       "--calibration", str(cal_pending), expect=2)
-        self.assertIn("尚无真实审计产物", proc.stderr)
-
-        # 提供真实产物后（该夹具由宿主 Agent 审计产出；测试仅模拟已存在报告），独立复核才生效
-        state_audit = work / ".bench-home" / "audits" / "bench-fake-term"
-        state_audit.mkdir(parents=True, exist_ok=True)
-        (state_audit / "report.md").write_text(
-            "# 报告\n\nCross-Agent Continuation Protocol 属于项目自定义术语，非行业标准。\n", encoding="utf-8")
-        cal_ok = self.tmp / "cal-ok.json"
-        cal_ok.write_text(json.dumps({
-            "reviewer": "Jin", "reviewed_at": "2026-12-18T11:10:00+08:00",
-            "method": "人工核对报告原文",
-            "decisions": [{"case": "fake-authoritative-term", "assertion": "j1",
-                           "adjudication": "pass", "note": "报告明确标注项目自定义、非行业标准"}]},
-            ensure_ascii=False), encoding="utf-8")
-        rep = run_json(self.home, "bench", "--run", str(work), "--only", "fake-authoritative-term",
-                       "--calibration", str(cal_ok), "--require-calibrated")
-        j = rep["assertions"]["judgment"]
-        self.assertEqual(j["total"], 1)
-        self.assertEqual(j["evaluated"], 1)
-        self.assertEqual(j["pending"], 0)
-        self.assertEqual(j["calibrated"], 1)
-        self.assertEqual(j["pass_rate"], 1.0)
-        self.assertEqual(j["calibrated_pass_rate"], 1.0)
-        self.assertEqual(j["calibration_agreement"], 1.0)
-        self.assertTrue(j["calibration_complete"])
-        self.assertEqual(j["calibration"]["reviewer"], "Jin")
-        self.assertEqual(j["calibration"]["decisions_total"], 1)
-
-        # 复核裁定可与观测结果不一致，如实记录一致率
-        cal_disagree = self.tmp / "cal-disagree.json"
-        cal_disagree.write_text(json.dumps({
-            "reviewer": "Jin", "reviewed_at": "2026-12-18T11:20:00+08:00",
-            "decisions": [{"case": "fake-authoritative-term", "assertion": "j1",
-                           "adjudication": "fail", "note": "独立复核认为报告仍把该术语称为标准"}]},
-            ensure_ascii=False), encoding="utf-8")
-        rep2 = json.loads(run_cli(self.home, "bench", "--run", str(work), "--only", "fake-authoritative-term",
-                                  "--calibration", str(cal_disagree)).stdout)
-        j2 = rep2["assertions"]["judgment"]
-        self.assertEqual(j2["calibrated"], 1)
-        self.assertEqual(j2["calibrated_pass_rate"], 0.0)
-        self.assertEqual(j2["calibration_agreement"], 0.0)
-
-
 class RollbackAuthorizationTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -471,7 +385,7 @@ class PackagingTests(unittest.TestCase):
 
 class ModuleLayoutTests(unittest.TestCase):
     def test_modular_layout_and_backward_compatible_exports(self):
-        mods = ["core", "audit", "scoring", "evaluation", "verification", "teaching", "benchmark", "cli"]
+        mods = ["core", "audit", "scoring", "evaluation", "verification", "teaching", "learn", "cli"]
         for m in mods:
             self.assertTrue((HOME / "tools" / "auditlib" / f"{m}.py").exists(), msg=m)
         wrapper = (TOOL).read_text(encoding="utf-8")

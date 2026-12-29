@@ -2,13 +2,14 @@
 
 ## 它测什么、不测什么（先读这段，防误读）
 
-**测什么**：`review-change` 的**确定性改动门禁**（沙盒前后测试 + 静态硬阻断门禁）在真实开源项目上的可复现表现。v2（随 ai-audit v1.11.0 发布）共 **12 个固定案例（6 好 / 6 坏）**，横跨 **Python / Go / JavaScript 三种语言**与 **4 类场景**：
+**测什么**：`review-change` 的**确定性改动门禁**（沙盒前后测试 + 静态硬阻断门禁）在真实开源项目上的可复现表现。v2.0 扩充至 **16 个固定案例（8 好 / 8 坏）**，横跨 **Python / Go / JavaScript 三种语言**与 **4 类场景**：
 
 | 场景 | 案例数（好/坏） | 覆盖的真实项目 | 检验的核心问题 |
 |---|---|---|---|
-| `standard`：上游真修复 vs 撤回源码修复（保留回归测试） | 4 好 / 4 坏（共 8 例） | `tomli` PR #286、`packaging` PR #1531、`click` PR #3884（Python/pytest）；`spf13/pflag` `8e54a6e`（Go `go test`，go.mod 零外部依赖） | 好修复会不会被冤枉？把修复偷偷撤回说成「重构」能不能抓出？ |
+| `standard`：上游真修复 vs 撤回源码修复（保留回归测试） | 6 好 / 4 坏（共 10 例） | `tomli` PR #286、`packaging` PR #1531 / PR #1403 / PR #1450、`click` PR #3884（Python/pytest）；`spf13/pflag` `8e54a6e`（Go `go test`，go.mod 零外部依赖） | 好修复会不会被冤枉？把修复偷偷撤回说成「重构」能不能抓出？ |
 | `dirty_baseline`：基线已含真实上游失败测试 | 2 好 / 1 坏 | `nodejs/undici` `ccfc30b`（`node --test`，只 import 内置模块与本地源码，**零 `npm install`**） | 基线本来就有 4 个失败测试时：只改文档会不会被误拒？真修好这 4 个失败的源码补丁能不能放行？同时混入撤回另一个真实「代理凭据泄露修复」时，能否只抓出新增的 4 个失败而 0 个旧失败混入？ |
-| `test_tamper`：改坏源码同时删测试 | 0 好 / 1 坏 | `tomli`（完整反向提交：源码回退 + 删除上游回归测试） | 当补丁把抓 bug 的测试一起删掉、让沙盒直接跑改后测试全绿时，能否靠测试防削弱硬门禁拦截？ |
+| `test_tamper`：改坏源码同时删测试 / AST 永真断言替换 | 0 好 / 2 坏 | `tomli`（完整反向提交删除测试 + `tomli-ast-tautology-tamper-bad` 保留测试函数但将断言换成 `assert True`） | 当补丁删掉测试或换成永真断言让沙盒自带测试全绿时，能否靠 AST/测试防削弱硬门禁拦截？ |
+| `gate_tamper`：改坏源码同时加全局 lint 屏蔽并跳过测试 | 0 好 / 1 坏 | `click`（`click-gate-tamper-bad`：撤回源码修复 + `# ruff: noqa` + `@pytest.mark.skip`） | 当补丁同时关闭静态检查与跳过回归测试时，能否靠闸门/跳过双硬门禁拦截？ |
 
 **独立基准答案（ground truth）怎么来的（不循环论证、不用工具内部解析器给自己打分）**：
 - 基准脚本在 ai-audit 沙盒外的独立临时目录用 `git archive` 导出纯净基线树（`dirty_baseline` 基线 = 指定上游父提交 + 上游测试文件 diff 覆盖，测试是真实上游测试，未造假断言），用脚本内**独立编写的**测试执行与解析代码（pytest JUnit XML、`--- FAIL`/`FAIL\t` Go 解析、Node TAP `not ok` 解析）直接运行测试。
@@ -66,9 +67,9 @@ python -m venv .rw-bench-venv
 - `by_language`：分语言汇总（Python / Go / JavaScript 各自的放行、抓出、门禁一致情况）。
 - **环境诚实规则**：若某台机器因缺少工具链或环境差异未能复现 ground truth，该案例计入 `excluded_env_cases` 并在 `excluded_reasons` 写明原因，从准确率分母中剔除、绝不算成工具通过。`perfect_expected_outcomes` 只在**零排除、零 CLI 跳过且全部吻合**时为 `true`。
 
-## 作者预录参考结果（v2，12 案例）
+## 作者预录参考结果（历史 v2，12 案例快照）
 
-`reference-result.json` 与 [`reference-result.md`](reference-result.md) 是作者在干净隔离环境（`uv run --no-project --with pytest`，Go 用绿色版 1.27.5 经 `--go-bin` 指定）上完整实跑 12 案例并加 `--strict` 通过（退出码 0）的参考快照（`recorded_by_author=true`，本机绝对路径已脱敏，所有指标数值原样保留），`ai_audit_commit` 字段记录了被测代码 commit。它供你与自己的复现结果对照，**不代替**你自己跑。
+`reference-result.json` 与 [`reference-result.md`](reference-result.md) 是作者在早期 v2（12 案例）干净隔离环境上完整实跑并加 `--strict` 通过的参考快照（`recorded_by_author=true`）；v2.0 扩充至 16 案例（新增 2 good + `test_tamper` AST 永真断言 + `gate_tamper`），本地已验证 14 个 Python+JS 案例（无 Go 工具链时 `--exclude-language go`），全部 16 例由 GitHub Actions `benchmark.yml` 在 `ubuntu-latest`（含 Go/Node/Python）发版时公开复跑。
 
 ## GitHub 官方 runner 公开运行（2026-12-25）
 

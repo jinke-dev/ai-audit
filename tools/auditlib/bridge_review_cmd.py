@@ -49,7 +49,11 @@ def cmd_review_change(args) -> int:
                 "rule_adjudicate": f"review-change adjudicate --cr-id {rec['cr_id']}（纯规则裁决，不调用方 verdict；退出码 0=PASS / 1=FAIL / 2=BLOCKED）",
                 "finalize": f"review-change finalize --cr-id {rec['cr_id']} --verdict <approve|revise|reject|insufficient_evidence> --assessment <judge.json> --reviewer <裁判者>",
             }
-        print(json.dumps(out, ensure_ascii=False, indent=2))
+        if getattr(args, "human", False):
+            from .human_fmt import format_review_collect_human
+            print(format_review_collect_human(out))
+        else:
+            print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
 
     if act == "verify":
@@ -73,7 +77,11 @@ def cmd_review_change(args) -> int:
     if act == "adjudicate":
         slug, _ = resolve_cr_location(home, args.cr_id, args.slug)
         summary = adjudicate_change_review(home, slug, args.cr_id)
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        if getattr(args, "human", False):
+            from .human_fmt import format_review_adjudicate_human
+            print(format_review_adjudicate_human(summary))
+        else:
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
         return int(summary.get("exit_code") or 0)
 
     if act == "show":
