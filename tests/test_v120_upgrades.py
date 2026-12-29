@@ -152,9 +152,10 @@ class TestSkipAndGateTamperingUnit(unittest.TestCase):
             self.assertEqual(gt["gate_config_files"], [rel])
             self.assertEqual(gt["count"], 1)
 
-        # action.yml itself must NOT be blocked
+        # v2.1.0: action.yml IS a gate config file and must be blocked unless explicitly allowed
         gt_action = detect_gate_tampering([{"path": "action.yml", "added_lines": [{"line_no": 1, "text": "name: test"}], "removed_lines": []}])
-        self.assertEqual(gt_action["count"], 0)
+        self.assertEqual(gt_action["gate_config_files"], ["action.yml"])
+        self.assertEqual(gt_action["count"], 1)
 
         # pyproject.toml version bump must NOT trigger; [tool.ruff] edit MUST trigger
         bump = detect_gate_tampering([{
@@ -441,14 +442,14 @@ class DeliverableCheckDemoAndPackagingTests(unittest.TestCase):
             cwd=str(HOME), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
-        self.assertIn("4/4 AI traps deterministically caught.", proc.stdout)
+        self.assertIn("5/5 AI traps deterministically caught.", proc.stdout)
 
     def test_packaging_hygiene_skill_cleanup_and_tamper_edges(self):
         pyproj = tomllib.loads((HOME / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(pyproj["project"]["scripts"], {
             "auditkit": "auditlib.cli:main",
             "ai-audit": "ai_bridge:main",
-            "ai-audit-mcp": "mcp_server:main",
+            "ai-audit-mcp": "auditlib.mcp_server:main",
         })
         self.assertEqual(pyproj["tool"]["setuptools"]["package-dir"], {"": "tools"})
         self.assertTrue(callable(ai_bridge.main))

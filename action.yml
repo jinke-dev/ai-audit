@@ -56,6 +56,10 @@ inputs:
     description: Verify new/modified tests fail on the unmodified baseline first ("true"/"false")
     required: false
     default: "false"
+  check-mutants:
+    description: Run opt-in diff-scoped Python AST mutation check ("true"/"false")
+    required: false
+    default: "false"
   author:
     description: Author identifier recorded for the reviewed change
     required: false
@@ -97,8 +101,10 @@ runs:
         INPUT_AUTHOR: ${{ inputs.author }}
       run: |
         set -euo pipefail
+        PY_BIN=$(command -v python3 || command -v python)
+        AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
         out="$RUNNER_TEMP/ai-audit-collect.json"
-        args=(review-change collect --target "$INPUT_TARGET" --slug "$INPUT_SLUG" --author "$INPUT_AUTHOR" --goal "$INPUT_GOAL")
+        args=(review-change collect --home "$AUDIT_HOME" --target "$INPUT_TARGET" --slug "$INPUT_SLUG" --author "$INPUT_AUTHOR" --goal "$INPUT_GOAL")
         if [ -n "$INPUT_BASE" ]; then args+=(--base "$INPUT_BASE"); fi
         if [ -n "$INPUT_DIFF_FILE" ]; then args+=(--diff "$INPUT_DIFF_FILE"); fi
         if [ "$INPUT_STAGED" = "true" ]; then args+=(--staged); fi
@@ -107,9 +113,9 @@ runs:
           read -r -a allowed <<< "$INPUT_ALLOWED_PATHS"
           args+=(--allowed-paths "${allowed[@]}")
         fi
-        python3 "$GITHUB_ACTION_PATH/tools/auditkit.py" "${args[@]}" > "$out"
+        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" "${args[@]}" > "$out"
         cat "$out"
-        python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print("cr_id="+d["cr_id"])' "$out" >> "$GITHUB_OUTPUT"
+        "$PY_BIN" -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print("cr_id="+d["cr_id"])' "$out" >> "$GITHUB_OUTPUT"
 
     - id: verify
       name: Sandbox before/after regression verification
@@ -121,11 +127,15 @@ runs:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
         INPUT_CHECK_TDD: ${{ inputs['check-new-tests-fail'] }}
+        INPUT_CHECK_MUTANTS: ${{ inputs['check-mutants'] }}
       run: |
         set -uo pipefail
-        vargs=(review-change verify --cr-id "$CR_ID" --slug "$INPUT_SLUG" --command "$INPUT_COMMAND" --timeout "$INPUT_TIMEOUT" --approve "github-actions-workflow")
+        PY_BIN=$(command -v python3 || command -v python)
+        AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
+        vargs=(review-change verify --home "$AUDIT_HOME" --cr-id "$CR_ID" --slug "$INPUT_SLUG" --command "$INPUT_COMMAND" --timeout "$INPUT_TIMEOUT" --approve "github-actions-workflow")
         if [ "$INPUT_CHECK_TDD" = "true" ]; then vargs+=(--check-new-tests-fail); fi
-        python3 "$GITHUB_ACTION_PATH/tools/auditkit.py" "${vargs[@]}" > "$RUNNER_TEMP/ai-audit-verify.json" || true
+        if [ "$INPUT_CHECK_MUTANTS" = "true" ]; then vargs+=(--check-mutants); fi
+        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" "${vargs[@]}" > "$RUNNER_TEMP/ai-audit-verify.json" || true
         cat "$RUNNER_TEMP/ai-audit-verify.json"
 
     - id: adjudicate
@@ -136,14 +146,16 @@ runs:
         INPUT_SLUG: ${{ inputs.slug }}
       run: |
         set +e
-        python3 "$GITHUB_ACTION_PATH/tools/auditkit.py" review-change adjudicate \
-          --cr-id "$CR_ID" --slug "$INPUT_SLUG" > "$RUNNER_TEMP/ai-audit-rule.json"
+        PY_BIN=$(command -v python3 || command -v python)
+        AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
+        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" review-change adjudicate \
+          --home "$AUDIT_HOME" --cr-id "$CR_ID" --slug "$INPUT_SLUG" > "$RUNNER_TEMP/ai-audit-rule.json"
         rc=$?
         set -e
         cat "$RUNNER_TEMP/ai-audit-rule.json"
-        python3 -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print("rule_status="+str(d.get("status"))); print("verdict="+str(d.get("verdict")))' "$RUNNER_TEMP/ai-audit-rule.json" >> "$GITHUB_OUTPUT"
+        "$PY_BIN" -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); print("rule_status="+str(d.get("status"))); print("verdict="+str(d.get("verdict")))' "$RUNNER_TEMP/ai-audit-rule.json" >> "$GITHUB_OUTPUT"
         echo "AI_AUDIT_RULE_RC=$rc" >> "$GITHUB_ENV"
-        echo "AI_AUDIT_RULE_STATUS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8")).get("status",""))' "$RUNNER_TEMP/ai-audit-rule.json")" >> "$GITHUB_ENV"
+        echo "AI_AUDIT_RULE_STATUS=$("$PY_BIN" -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8")).get("status",""))' "$RUNNER_TEMP/ai-audit-rule.json")" >> "$GITHUB_ENV"
 
     - id: sarif
       name: Export deterministic findings as SARIF 2.1.0
@@ -153,8 +165,10 @@ runs:
         INPUT_SLUG: ${{ inputs.slug }}
       run: |
         set -euo pipefail
+        PY_BIN=$(command -v python3 || command -v python)
+        AUDIT_HOME="$RUNNER_TEMP/ai-audit-home"
         out="$RUNNER_TEMP/ai-audit.sarif"
-        python3 "$GITHUB_ACTION_PATH/tools/auditkit.py" sarif --slug "$INPUT_SLUG" --cr-id "$CR_ID" \
+        "$PY_BIN" "$GITHUB_ACTION_PATH/tools/auditkit.py" sarif --home "$AUDIT_HOME" --slug "$INPUT_SLUG" --cr-id "$CR_ID" \
           --out "$out" --fail-on none > "$RUNNER_TEMP/ai-audit-sarif-summary.json"
         cat "$RUNNER_TEMP/ai-audit-sarif-summary.json"
         echo "sarif_file=$out" >> "$GITHUB_OUTPUT"

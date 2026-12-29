@@ -47,6 +47,8 @@ def add_bridge_parsers(sub) -> None:
     v.add_argument("--baseline-dir", help="显式指定改动前基线目录（非 git 项目推荐；before/after 均从该目录的临时副本构造）")
     v.add_argument("--baseline-ref", help="git 项目指定用于对比的基线 ref/commit（默认取 --base 或 HEAD）")
     v.add_argument("--check-new-tests-fail", action="store_true", help="TDD 红灯校验：把补丁中的测试改动单独打到未改旧代码基线上跑一遍，确保新测试会失败")
+    v.add_argument("--check-mutants", action="store_true", help="可选 diff 级 Python AST 轻量变异测试（仅针对改动非测试行，默认上限 8 个变异体）")
+    v.add_argument("--max-mutants", type=int, default=8, help="变异测试最大变异体数量（1-20，默认 8）")
     v.add_argument("--model-channel")
 
     f = rcs.add_parser("finalize", help="合并语义裁判结论与硬门禁校验，输出最终判定与 Markdown 报告")

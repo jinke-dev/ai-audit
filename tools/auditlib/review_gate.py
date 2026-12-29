@@ -64,7 +64,7 @@ def validate_review_gate(adir: Path, findings_doc, evidence_ids: set | None, err
             continue
         cr = f.get("closed_by_review")
         if not _nonempty_str(cr):
-            if gate_on:
+            if gate_on or str(f.get("priority") or "").upper() == "P0":
                 errors.append(
                     f"finding {fid} 状态为 {status} 但缺少独立复核关单记录（closed_by_review）："
                     "必须由非作者的独立复核人在 auditkit review 中以 pass + verified_findings 关单，禁止自查自关"
@@ -72,7 +72,7 @@ def validate_review_gate(adir: Path, findings_doc, evidence_ids: set | None, err
             elif not legacy_noted:
                 warnings.append(
                     "findings.json 为历史格式（未启用 review_gate）：存在未经独立复核关单的 fixed/closed finding；"
-                    "新审计经 auditkit findings/review 保存后强制复核关单"
+                    "新审计经 auditkit findings/review 保存后强制复核关单（P0 任何情况均不得免复核关单）"
                 )
                 legacy_noted = True
             continue

@@ -27,7 +27,11 @@ DEFAULT_EXCLUDE_DIRS = {
     ".serverless", ".workbuddy",
 }
 DEFAULT_EXCLUDE_FILE_PATTERNS = (
-    "*.pyc", "*.pyo", "*.pyd", ".DS_Store", "Thumbs.db", "*~", "*.log",
+    "*.pyc", "*.pyo", "*.pyd", ".DS_Store", "Thumbs.db", "*~", "*.log", ".opensource.json",
+)
+HIGH_RISK_BINARY_SUFFIXES = (
+    ".sqlite", ".sqlite3", ".db", ".pkl", ".pickle", ".tfstate",
+    ".zip", ".tar", ".tgz", ".7z", ".rar", ".gz",
 )
 SENSITIVE_DIR_NAMES = {".ssh", ".aws", ".gnupg", ".kube", ".azure"}
 EXTRA_SENSITIVE_NAMES = {
@@ -98,8 +102,8 @@ def _pattern_match(pat: str, rel: str, name: str) -> bool:
     return False
 
 
-def _parse_gitignore(target: Path) -> list[tuple[str, bool, bool]]:
-    """读根目录 .gitignore 的常见子集：pattern、取反、仅目录。完整 git 语义不保证。"""
+def _parse_gitignore(target: Path, prefix: str = "") -> list[tuple[str, bool, bool]]:
+    """读根目录或子目录 .gitignore 的常见子集：pattern、取反、仅目录（子目录规则带 prefix）。"""
     p = target / ".gitignore"
     if not p.is_file():
         return []
@@ -120,6 +124,10 @@ def _parse_gitignore(target: Path) -> list[tuple[str, bool, bool]]:
             s = s[:-1]
         if s.startswith("/"):
             s = s[1:]
+            if prefix:
+                s = f"{prefix}/{s}"
+        elif "/" in s and prefix:
+            s = f"{prefix}/{s}"
         s = s.strip()
         if s:
             rules.append((s, neg, dir_only))
@@ -259,7 +267,7 @@ def _secret_hits(text: str, label: str, limit: int = SECRET_HIT_LIMIT) -> list[d
     hits: list[dict] = []
     for name, rx in SECRET_RULES:
         for m in rx.finditer(text):
-            if name in {"bearer_token", "generic_assignment"}:
+            if name in {"bearer_token", "generic_assignment", "env_token_assignment"}:
                 value = m.group(2) if m.lastindex and m.lastindex >= 2 else m.group(0)
             else:
                 value = m.group(0)

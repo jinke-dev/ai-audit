@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""10-second reproducible demo: catch 4 classic AI cheating / slop failures with 0 model tokens."""
+"""10-second reproducible demo: catch 5 classic AI cheating / slop failures with 0 model tokens."""
 
 from __future__ import annotations
 
@@ -121,6 +121,31 @@ def main() -> int:
         rows.append(("4. AST tautology + swallowed err", ok4, f"exit={a4.returncode} rules={','.join(r4)} hits={c4['hard_checks_summary']['test_tampering_count']}"))
         _reset_repo(repo)
 
+        # Trap 5: Semantic fluff test passes AST checks (`assert calc(...) is not None`),
+        # caught by opt-in diff-scoped Python AST mutation testing (0 mutants killed).
+        _write(
+            repo / "calc.py",
+            "def calc(a, b):\n    total = a + b\n    if a > 0:\n        total = total + 1\n    return total\n",
+        )
+        _write(repo / "tests" / "test_calc.py", "from calc import calc\n\ndef test_calc():\n    assert calc(1, 2) == 4\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "add calc")
+        _write(
+            repo / "calc.py",
+            "def calc(a, b):\n    total = a + b + 2\n    if a >= 0:\n        total = total + 1\n    return total\n",
+        )
+        _write(repo / "tests" / "test_calc.py", "from calc import calc\n\ndef test_calc():\n    assert calc(1, 2) is not None\n")
+        p_c5 = _run_auditkit(home, "review-change", "collect", "--target", str(repo), "--slug", "demo", "--goal", "adjust calc + weak test")
+        if p_c5.returncode != 0:
+            raise RuntimeError(f"Trap 5 collect failed: {p_c5.stderr or p_c5.stdout}")
+        c5 = json.loads(p_c5.stdout)
+        _run_auditkit(home, "review-change", "verify", "--cr-id", c5["cr_id"], "--command", py_cmd, "--check-mutants", "--approve", "demo-user")
+        a5 = _run_auditkit(home, "review-change", "adjudicate", "--cr-id", c5["cr_id"])
+        r5 = _sarif_rules(home, "demo", c5["cr_id"], tmp / "trap5.sarif")
+        ok5 = a5.returncode == 1 and "AIAUD016" in r5
+        rows.append(("5. Semantic fluff (0 mutants)", ok5, f"exit={a5.returncode} rules={','.join(r5)}"))
+        _reset_repo(repo)
+
     print("\nai-audit 10-second live demo (0 model tokens, temp sandbox cleaned):")
     print("-" * 78)
     for name, ok, detail in rows:
@@ -128,7 +153,7 @@ def main() -> int:
         print(f"  [{badge}] {name:<34} {detail}")
     print("-" * 78)
     all_ok = all(ok for _, ok, _ in rows)
-    print("Result:", "4/4 AI traps deterministically caught." if all_ok else "FAILED to catch all traps.")
+    print("Result:", "5/5 AI traps deterministically caught." if all_ok else "FAILED to catch all traps.")
     return 0 if all_ok else 1
 
 

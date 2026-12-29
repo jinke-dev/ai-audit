@@ -56,9 +56,10 @@ def _candidate_names(adir: Path, meta: dict, evaluation: dict | None) -> list[st
 def _locate_results_doc(adir: Path, results_hash: str, meta: dict,
                         evaluation: dict | None) -> tuple[object | None, str | None]:
     """按 results_hash 在审计档案内定位原始结果快照（不信任外部路径）。"""
+    from .core import safe_join
     for name in _candidate_names(adir, meta, evaluation):
-        p = adir / name
         try:
+            p = safe_join(adir, str(name), "evaluation results_file")
             if not p.is_file() or p.stat().st_size > 20_000_000:
                 continue
             doc = load_json(p)
@@ -113,13 +114,15 @@ def validate_evaluation_binding(home: Path, adir: Path, scoring: dict, acceptanc
         return errors, warnings
 
     # 1) 绑定元数据与冻结标准/样本集一致
+    from .core import safe_join, slug_ok_or_raise
     name = str(meta.get("name") or "")
+    evalset = None
     if not name:
         errors.append("scoring.output.evalset.name 缺失")
-    evalset_path = adir / "evalsets" / f"{name}.json"
-    evalset = None
-    if name:
+    else:
         try:
+            safe_name = slug_ok_or_raise(name)
+            evalset_path = safe_join(adir, f"evalsets/{safe_name}.json", "evalset 路径")
             evalset = load_json(evalset_path)
         except AuditError as exc:
             errors.append(f"无法读取 evaluate 绑定的固定样本集 evalsets/{name}.json: {exc}")

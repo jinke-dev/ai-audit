@@ -65,7 +65,9 @@ def cmd_review_change(args) -> int:
                                  approved_by=_by, model_channel=args.model_channel,
                                  baseline_dir=getattr(args, "baseline_dir", None),
                                  baseline_ref=getattr(args, "baseline_ref", None),
-                                 check_new_tests_fail=bool(getattr(args, "check_new_tests_fail", False)))
+                                 check_new_tests_fail=bool(getattr(args, "check_new_tests_fail", False)),
+                                 check_mutants=bool(getattr(args, "check_mutants", False)),
+                                 max_mutants=int(getattr(args, "max_mutants", 8) or 8))
 
     if act == "finalize":
         slug, _ = resolve_cr_location(home, args.cr_id, args.slug)

@@ -122,31 +122,33 @@ def lookup_term(home: Path, query: str) -> dict:
 
 
 def _mark_term_learned(home: Path, term: dict, slug: str | None = None) -> dict:
+    from .bridge_common import interprocess_lock
     safe_slug = slug_ok_or_raise(slug) if slug else "self-study"
     log_path = home / "learning" / "learning-log.jsonl"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    entry = {
-        "logged_at": now_iso(), "slug": safe_slug,
-        "terms": [{"term": term.get("en"), "id": term.get("id"), "zh": term.get("zh"), "depth": "deep", "note": "learn term"}],
-        "weak_points": [],
-    }
-    with log_path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    entries = _jsonl_load(log_path)
-    glossary = load_learning_glossary(home)
-    tstats, wstats = _teaching_stats(entries, glossary)
-    lines = [
-        "# 术语教学日志", "",
-        "> 本文件由 auditkit teaching / learn 自动重建；原始记录在 learning-log.jsonl。", "",
-        "## 术语学习统计", "",
-        "| 术语 | 中文 | 出现次数 | 深度解释 | 一句话 | 薄弱标记 | 建议深度 | 最近出现 |",
-        "|---|---|---:|---:|---:|---:|---|---|",
-    ]
-    for st in tstats:
-        lines.append(f"| {st.get('id') or '-'} {st.get('term') or ''} | {st.get('zh') or ''} | {st['encounters']} | {st['deep']} | {st['brief']} | {st['weak_count']} | {st['suggested_depth']} | {st.get('last_seen') or ''} |")
-    lines += ["", "## 薄弱项", ""]
-    lines += [f"- {w['text']}（出现 {w['count']} 次，最近 {w.get('last_seen') or ''}）" for w in wstats] or ["- （暂无）"]
-    (home / "learning" / "learning-log.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with interprocess_lock(home / "learning" / ".learning-log.lock"):
+        entry = {
+            "logged_at": now_iso(), "slug": safe_slug,
+            "terms": [{"term": term.get("en"), "id": term.get("id"), "zh": term.get("zh"), "depth": "deep", "note": "learn term"}],
+            "weak_points": [],
+        }
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        entries = _jsonl_load(log_path)
+        glossary = load_learning_glossary(home)
+        tstats, wstats = _teaching_stats(entries, glossary)
+        lines = [
+            "# 术语教学日志", "",
+            "> 本文件由 auditkit teaching / learn 自动重建；原始记录在 learning-log.jsonl。", "",
+            "## 术语学习统计", "",
+            "| 术语 | 中文 | 出现次数 | 深度解释 | 一句话 | 薄弱标记 | 建议深度 | 最近出现 |",
+            "|---|---|---:|---:|---:|---:|---|---|",
+        ]
+        for st in tstats:
+            lines.append(f"| {st.get('id') or '-'} {st.get('term') or ''} | {st.get('zh') or ''} | {st['encounters']} | {st['deep']} | {st['brief']} | {st['weak_count']} | {st['suggested_depth']} | {st.get('last_seen') or ''} |")
+        lines += ["", "## 薄弱项", ""]
+        lines += [f"- {w['text']}（出现 {w['count']} 次，最近 {w.get('last_seen') or ''}）" for w in wstats] or ["- （暂无）"]
+        (home / "learning" / "learning-log.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return {"logged": True, "id": term.get("id"), "en": term.get("en"), "log": str(log_path)}
 
 
@@ -190,8 +192,18 @@ _LOWER_OK_SHORT = {"git", "api", "cli", "env", "llm", "mcp", "tdd", "rag", "css"
 
 def _matches_needle(text: str, needle: str) -> bool:
     if _ASCII_WORD_RE.match(needle):
-        pat = r"(?<![A-Za-z0-9_])" + re.escape(needle) + r"(?![A-Za-z0-9_])"
-        flags = 0 if (len(needle) <= 3 and needle.lower() not in _LOWER_OK_SHORT) else re.IGNORECASE
+        short_strict = len(needle) <= 3 and needle.lower() not in _LOWER_OK_SHORT
+        flags = 0 if short_strict else re.IGNORECASE
+        # 英文复数/常用变形容忍（如 mock→mocks、regression test→regression tests），短缩写不加后缀
+        suf = "" if short_strict else r"(?:s|es|ed|ing)?"
+        if " " in needle:
+            parts = needle.split()
+            last = parts[-1]
+            stem = last[:-3] if (len(last) > 6 and last.lower().endswith("ing")) else last
+            last_pat = f"(?:{re.escape(last)}|{re.escape(stem)}{suf})" if stem != last else (re.escape(last) + suf)
+            pat = r"(?<![A-Za-z0-9_])" + r"\s+".join([re.escape(w) for w in parts[:-1]] + [last_pat]) + r"(?![A-Za-z0-9_])"
+        else:
+            pat = r"(?<![A-Za-z0-9_])" + re.escape(needle) + suf + r"(?![A-Za-z0-9_])"
         return bool(re.search(pat, text, flags))
     return needle.lower() in text.lower()
 
@@ -300,9 +312,14 @@ def cmd_learn(args) -> int:
         return 0
     if act == "translate":
         if args.file:
+            from .core import is_secret_like_name
             fp = Path(args.file).expanduser().resolve()
             if not fp.is_file():
                 raise AuditError(f"文件不存在: {fp}")
+            if is_secret_like_name(fp.name):
+                raise AuditError(f"拒绝读取疑似密钥/凭据文件: {fp.name}")
+            if fp.stat().st_size > 512_000:
+                raise AuditError("translate --file 超过 500KB，请裁剪后再翻译")
             text = fp.read_text(encoding="utf-8", errors="replace")
         else:
             text = args.text or ""

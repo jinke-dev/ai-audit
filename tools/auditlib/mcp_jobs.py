@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from .core import AuditError, now_iso, redact_text
+from .core import AuditError, IS_REPO_CHECKOUT, now_iso, redact_text
 from .change_review_core import resolve_cr_location
 
 _JOB_ID_RE = re.compile(r"^job-[A-Za-z0-9-]{4,64}$")
@@ -55,7 +55,8 @@ def atomic_write_json(path: Path, obj) -> None:
 def start_verify_job(home: Path, cr_id: str, command: str, approved_by: str,
                      slug: str | None = None, timeout: int = 180,
                      baseline_dir: str | None = None, baseline_ref: str | None = None,
-                     check_new_tests_fail: bool = False) -> dict:
+                     check_new_tests_fail: bool = False, check_mutants: bool = False,
+                     max_mutants: int = 8) -> dict:
     if not str(command or "").strip():
         raise AuditError("后台沙盒验证必须提供 command")
     if not str(approved_by or "").strip():
@@ -72,16 +73,22 @@ def start_verify_job(home: Path, cr_id: str, command: str, approved_by: str,
         "created_at": now_iso(), "slug": resolved_slug, "cr_id": cr_id,
         "command": command, "command_preview": red_cmd, "approved_by": str(approved_by).strip(),
         "command_sha256": hashlib.sha256(str(command).encode("utf-8")).hexdigest(),
-        "timeout": timeout, "pid": None, "deadline_epoch": time.time() + timeout * 2 + 180,
+        "timeout": timeout, "pid": None,
+        "deadline_epoch": time.time() + timeout * (3 if check_new_tests_fail else 2) + (120 if check_mutants else 0) + 180,
         "baseline_dir": baseline_dir, "baseline_ref": baseline_ref,
         "check_new_tests_fail": bool(check_new_tests_fail),
+        "check_mutants": bool(check_mutants), "max_mutants": max(1, min(int(max_mutants or 8), 20)),
     }
     atomic_write_json(job_file(home, job_id), job)
 
     worker_py = Path(__file__).resolve().parents[1] / "mcp_job_worker.py"
+    worker_cmd = (
+        [sys.executable, str(worker_py)] if (IS_REPO_CHECKOUT and worker_py.is_file())
+        else [sys.executable, "-m", "auditlib.mcp_job_worker"]
+    )
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     proc = subprocess.Popen(
-        [sys.executable, str(worker_py), "--job-file", str(job_file(home, job_id)), "--home", str(home)],
+        [*worker_cmd, "--job-file", str(job_file(home, job_id)), "--home", str(home)],
         cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         creationflags=creationflags, close_fds=True,
     )

@@ -196,7 +196,7 @@ def mcp_config_snippet(client: str = "generic", python_bin: str | None = None) -
         server_py = (ASSET_HOME / "tools" / "mcp_server.py").as_posix()
         entry = {"command": py, "args": [server_py, "--home", AI_AUDIT_HOME.as_posix()]}
     else:
-        entry = {"command": py, "args": ["-m", "mcp_server", "--home", AI_AUDIT_HOME.as_posix()]}
+        entry = {"command": py, "args": ["-m", "auditlib.mcp_server", "--home", AI_AUDIT_HOME.as_posix()]}
     client = (client or "generic").lower()
     if client == "codex":
         args_toml = ", ".join(json.dumps(a) for a in entry["args"])

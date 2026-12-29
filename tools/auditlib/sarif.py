@@ -36,6 +36,7 @@ _RULES = [
     ("AIAUD013", "diff-gate-tampering", "改动测试/CI/linter 闸门配置或新增全局/无规则 lint 屏蔽"),
     ("AIAUD014", "sandbox-tdd-not-red", "新增/修改测试在未改旧代码基线上已通过（TDD 红灯校验未通过）"),
     ("AIAUD015", "diff-linter-suppression-clue", "新增定向内联 lint/类型检查屏蔽线索（非阻断）"),
+    ("AIAUD016", "sandbox-mutants-all-survived", "diff 级 Python AST 变异测试有效变异体全部存活（疑似空洞断言）"),
 ]
 _NOTE_RULES = {"AIAUD011", "AIAUD012", "AIAUD015"}
 _LEVELS = {r[0]: ("note" if r[0] in _NOTE_RULES else "error") for r in _RULES}
@@ -172,6 +173,9 @@ def build_sarif(rec: dict, anchor_uri: str | None = None) -> dict:
     tdd = v.get("tdd_check") or {}
     if tdd.get("requested") and tdd.get("applicable") and tdd.get("passed") is False:
         out.append(_res("AIAUD014", tdd.get("error") or "补丁新增/修改的测试在未改旧代码基线上已通过，TDD 红灯校验未通过"))
+    mut = v.get("mutation_check") or {}
+    if mut.get("requested") and mut.get("applicable") and mut.get("passed") is False:
+        out.append(_res("AIAUD016", mut.get("note") or "diff 级 Python AST 变异测试有效变异体全部存活"))
     for tid in v.get("regressions") or []:
         out.append(_res("AIAUD005", f"沙盒新增失败测试: {tid}", logical=str(tid)))
     for pkg in v.get("package_regressions") or []:

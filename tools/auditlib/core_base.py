@@ -16,7 +16,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 
 def _detect_paths() -> tuple[bool, Path, Path]:
@@ -206,7 +206,7 @@ def home_dir(args) -> Path:
     if raw:
         return Path(raw).resolve()
     env_home = (os.environ.get("AI_AUDIT_HOME") or "").strip()
-    if env_home and not IS_REPO_CHECKOUT:
+    if env_home:
         return Path(env_home).expanduser().resolve()
     return TOOL_HOME
 

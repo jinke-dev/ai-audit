@@ -17,7 +17,7 @@
 <h1 align="center">ai-audit</h1>
 
 <p align="center"><b>把“能用但没人敢改”的项目，变成可验证、可接手、可交付的工程资产。</b><br>
-面向 AI 编程时代的工程审计、最小必要改造、沙盒验证与受控知识更新。</p>
+面向 AI 编程时代的工程审计、最小必要改造、防作弊门禁与零基础教学。</p>
 
 > **它是给谁用的？** 用 AI 编程助手、低代码或脚本快速做出来、确实在跑，但缺测试、缺说明、依赖某台机器、产出不可复验的项目。也适合正常团队做工程审计与改动评审。
 >
@@ -33,7 +33,7 @@
 | **证据** | E0 文档声明 → E1 代码/配置 → E2 可重复测试/静态检查 → E3 真实产出 → E4 持续业务效果；没证据写未验证 |
 | **主闭环** | 审计 → 最小改造 → 验证；零基础 AI 工程化大白话教学；私有项目 → 安全开源 |
 | **运行环境** | Python 3.12+；核心确定性工具仅用标准库（支持 `pip install .` 独立安装，随包自带词表/模板/rubric） |
-| **当前版本** | `v2.0.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **当前版本** | `v2.1.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 四矩阵全量测试 + 开源发布只读自检 |
 
 ## 为什么不是“又一个 AI code review”？
@@ -81,7 +81,7 @@ flowchart LR
 git clone https://github.com/jinke-dev/ai-audit.git
 cd ai-audit
 
-python examples/catch-ai-cheating-demo/run_demo.py   # 10 秒看 4 个 AI 翻车陷阱（含 AST 假断言/吞错）被 0 Token 当场抓包
+python examples/catch-ai-cheating-demo/run_demo.py   # 10 秒看 5 个 AI 翻车陷阱（含 AST 假断言/吞错/变异测试抓空洞测试）当场抓包
 pip install .                                        # 零第三方运行时依赖，随包自带 rubric/模板/67 词表，任意目录开箱即用
 
 python tools/auditkit.py learn path                                                                                     # 零基础 6 阶段学习路线
@@ -162,6 +162,14 @@ flowchart TB
 - **独立复核与反手改**：findings 关单必须非作者复核；B 类产出等级/证据由 `evaluate` 原始结果复算并绑定，手改会被拒绝；独立性分档如实披露。
 - **确定性改动门禁**：`review-change` 在临时 before/after 副本里用真基线跑测试，按路径/密钥/测试削弱/回归/架构冲击给出 PASS / FAIL / BLOCKED；`adjudicate` 不接收调用方 verdict，未验证或命令没跑出测试时 fail-closed。
 - **公开可核验**：CI 在 Ubuntu/Windows × Python 3.12/3.14 四矩阵运行全量测试；16 个真实开源改动基准（含 `test_tamper` AST 假断言与 `gate_tamper` 闸门屏蔽）、公开运行记录与未完成项见 [`CHANGELOG.md`](CHANGELOG.md)、[`bench/real-world/README.md`](bench/real-world/README.md)、[`docs/外部评审与回应.md`](docs/外部评审与回应.md)。
+
+## 威胁模型与诚实边界
+
+| 风险 / 能力边界 | 现行硬防线（确定性代码层） | 坦白承认的上限 |
+|---|---|---|
+| **间接提示注入**（被审代码/注释藏恶意指令） | `injection-scan` 检出覆盖指令/零宽/BiDi/Unicode Tag/ANSI（只告警不阻断，防一键 DoS）；`untrusted.py` 清理隐写控制符并用随机 nonce 包裹 diff/proposal 摘要与 MCP 返回文本 | 只要大模型在同一上下文读取代码，分隔符不能提供 100% 语义免疫；真正硬隔离靠只读哈希、白名单、`score` 复算与受保护 CI `change-gate` |
+| **假测试与语义敷衍** | Python `ast` + JS/TS/Go/Rust 词法防篡改拦永真断言、吞错/`suppress`、空壳、提前 `return`、模块级 `pytestmark` 跳过、空 `parametrize`、跨函数断言洗白与套件萎缩；可选 `--check-mutants` 抓 diff 级 0/N 杀死 | 静态 syntax/AST 无法单靠语法判定所有业务语义；`--check-mutants` 目前仅覆盖 Python 非测试改动行且默认按需启用；最终“有没有验到真价值”仍靠冻结验收 + 独立复核 |
+| **宿主凭据与本地篡改** | 子进程测试/探针仅透传最小环境变量白名单（剥离 `*KEY*/*TOKEN*/*SECRET*` 等）；`deliverable-check` 拒绝探测疑似凭据文件；`frozen_hash`/`runtime_excludes`/P0 关单均 fail-closed | 本机拥有写权限的宿主 AI 仍可能离线重算本地 JSON；**防篡改终极边界必须放在受保护的 GitHub Actions CI + 分支保护（`enforce_admins=true`）** |
 
 ## 明确不做什么
 

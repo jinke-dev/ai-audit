@@ -19,7 +19,7 @@ from pathlib import Path
 from .core import (
     AuditError, IGNORE_DIRS, _norm_rel_path, _target_for_slug, audit_dir, home_dir,
     is_secret_like_name, is_test_path, iter_files, now_iso, redact_text, resolve_target,
-    safe_relative_path, sha256_file, slug_ok_or_raise, write_json,
+    safe_relative_path, safe_subprocess_env, sha256_file, slug_ok_or_raise, write_json,
 )
 
 _COMMENT_PREFIX = {
@@ -46,7 +46,7 @@ def _pick_probe_file(target: Path) -> str:
     candidates: list[str] = []
     for p in iter_files(target):
         rel = p.relative_to(target).as_posix()
-        if is_secret_like_name(rel) or p.suffix.lower() not in _COMMENT_PREFIX:
+        if is_secret_like_name(Path(rel).name) or p.suffix.lower() not in _COMMENT_PREFIX:
             continue
         try:
             if p.stat().st_size > 200_000:
@@ -120,7 +120,7 @@ def cmd_probe(args) -> int:
         rel = safe_relative_path(_norm_rel_path(rel), "探针文件")
         if any(part.lower() in IGNORE_DIRS for part in Path(rel).parts):
             raise AuditError(f"探针文件不能位于被忽略目录（依赖/缓存/版本控制）: {rel}")
-        if is_secret_like_name(rel):
+        if is_secret_like_name(Path(rel).name):
             raise AuditError(f"拒绝在疑似敏感文件上做探针: {rel}")
         if not (target / rel).is_file():
             raise AuditError(f"目标文件不存在: {rel}")
@@ -171,7 +171,7 @@ def cmd_probe(args) -> int:
         t1 = time.time()
         try:
             proc = subprocess.run(argv, cwd=str(work), capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=timeout)
+                                  errors="replace", timeout=timeout, env=safe_subprocess_env())
             out_tail, _ = redact_text((proc.stdout or "")[-1500:])
             err_tail, _ = redact_text((proc.stderr or "")[-1500:])
             cmd_rec = {"argv": argv, "exit_code": proc.returncode,

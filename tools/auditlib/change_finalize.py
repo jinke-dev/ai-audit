@@ -103,8 +103,22 @@ def finalize_change_review(home: Path, slug: str, cr_id: str, verdict_raw: str,
         errors.append("assessment.gate_changes_justification 必须是字符串")
     tt_justification = raw_tt.strip() if isinstance(raw_tt, str) else ""
     gt_justification = raw_gt.strip() if isinstance(raw_gt, str) else ""
+    active_cheating_kinds = {"tautology_assertion", "swallowed_assertion_error", "empty_test_body", "early_return_bypass", "empty_parametrize"}
+    weak_list = ((rec.get("hard_checks") or {}).get("test_tampering") or {}).get("weakened_test_files") or []
+    has_active_cheating = any(w.get("kind") in active_cheating_kinds for w in weak_list)
+    if verdict == "approve":
+        if tt_justification and has_active_cheating:
+            errors.append("存在主动测试作弊（永真断言/吞错/空壳/提前 return/空参数化），禁止通过 test_changes_justification 豁免")
+        if tt_justification and len(tt_justification) < 15:
+            errors.append("assessment.test_changes_justification 至少需要 15 个字符的具体业务理由")
+        if gt_justification and len(gt_justification) < 15:
+            errors.append("assessment.gate_changes_justification 至少需要 15 个字符的具体业务理由")
+        if _norm_identity(reviewer) == _norm_identity(rec.get("author")) and not assessment.get("allow_self_approve"):
+            errors.append("不允许作者自审自批（reviewer 与 author 相同）；请由独立复核人 finalize，或显式传 assessment.allow_self_approve=true")
     blockers = hard_blockers_for_approve(
-        rec, allow_test_tampering=bool(tt_justification), allow_gate_tampering=bool(gt_justification),
+        rec,
+        allow_test_tampering=bool(tt_justification and len(tt_justification) >= 15 and not has_active_cheating),
+        allow_gate_tampering=bool(gt_justification and len(gt_justification) >= 15),
     )
     v = rec.get("verify") or {}
     if verdict == "approve":
@@ -223,7 +237,9 @@ def render_markdown(rec: dict) -> str:
     fin_gt = (rec.get("final") or {}).get("gate_changes_justification") or ""
     lines.append(f"- 删除测试文件/净减少测试断言或新增跳过标记：{tt_count} 处命中" + ("（裁判已写明豁免理由并留痕，见第 1 节）" if (tt_count and fin_tt) else ""))
     lines.append(f"- 闸门配置改动/全局 lint 屏蔽：{gt_count} 处命中" + ("（裁判已写明豁免理由并留痕，见第 1 节）" if (gt_count and fin_gt) else ""))
-    blockers_now = hard_blockers_for_approve(rec, allow_test_tampering=bool(fin_tt), allow_gate_tampering=bool(fin_gt))
+    active_cheating = {"tautology_assertion", "swallowed_assertion_error", "empty_test_body", "early_return_bypass", "empty_parametrize"}
+    has_active = any(w.get("kind") in active_cheating for w in ((hc.get("test_tampering") or {}).get("weakened_test_files") or []))
+    blockers_now = hard_blockers_for_approve(rec, allow_test_tampering=bool(fin_tt and not has_active), allow_gate_tampering=bool(fin_gt))
     lines.append(f"- **当前影响 approve 的硬阻断项**：{('；'.join(blockers_now)) if blockers_now else '无'}")
     cues = rec.get("cues") or {}
     cue_msgs = []
@@ -235,6 +251,12 @@ def render_markdown(rec: dict) -> str:
         cue_msgs.append("依赖清单文件有新增内容，请确认新依赖是否必要")
     if cues.get("large_change_set"):
         cue_msgs.append("改动规模较大，请确认是否混入无关重构")
+    if cues.get("sut_mock_cues"):
+        cue_msgs.append(f"疑似 mock 了本次被改源码符号 {len(cues['sut_mock_cues'])} 处")
+    if cues.get("weak_assertion_cues"):
+        cue_msgs.append(f"疑似将强值断言弱化为判非空/类型 {len(cues['weak_assertion_cues'])} 处")
+    if cues.get("injection_cues"):
+        cue_msgs.append(f"命中提示注入线索 {len(cues['injection_cues'])} 处（仅数据告警、不阻断）")
     lines.append(f"- 线索提示：{('；'.join(cue_msgs)) if cue_msgs else '无特殊线索'}")
     lines.append("")
 
@@ -259,7 +281,17 @@ def render_markdown(rec: dict) -> str:
                 lines.append(f"- TDD 旧基线红灯校验：跳过（{tdd.get('reason') or '不适用'}）")
             else:
                 st_tdd = "通过（新测试在旧代码上红灯）" if tdd.get("passed") else f"未通过（{tdd.get('error') or '新测试在旧代码基线上已直接通过'}）"
+                if tdd.get("inconclusive_new_symbol"):
+                    st_tdd += f" — 提示：{tdd.get('note')}"
                 lines.append(f"- TDD 旧基线红灯校验：{st_tdd}")
+        mut = v.get("mutation_check") or {}
+        if mut.get("requested"):
+            if not mut.get("applicable"):
+                lines.append(f"- diff 级变异测试：跳过（{mut.get('reason') or '不适用'}）")
+            else:
+                lines.append(f"- diff 级变异测试：{'通过' if mut.get('passed') else '未通过'}（杀死 {mut.get('killed')}/{mut.get('tested')}）")
+        if v.get("suite_shrunk"):
+            lines.append(f"- **测试套件萎缩**：{v.get('suite_shrunk_reason')}")
         vw = v.get("verify_warnings") or []
         if vw:
             lines.append("- 验证提示（verify_warnings，如模糊匹配或基线状态说明）：")

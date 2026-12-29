@@ -17,11 +17,12 @@ import re
 from pathlib import Path
 
 from .core import (
-    TEXT_EXTS, AuditError, _target_for_slug, audit_dir, home_dir, is_secret_like_name, load_json,
+    TEXT_EXTS, AuditError, _target_for_slug, audit_dir, home_dir, is_secret_like_name, iter_files, load_json,
     now_iso, redact_text, resolve_target, slug_ok_or_raise, write_json,
 )
+from .untrusted import neutralize_untrusted_text
 
-SCAN_VERSION = "injection-cues/v1"
+SCAN_VERSION = "injection-cues/v2"
 MAX_CUES = 200
 
 _OVERRIDE = [
@@ -44,6 +45,8 @@ _EXFIL = [
 ]
 _HIDDEN_COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 _ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u00ad]")
+_UNICODE_TAGS = re.compile(r"[\U000e0000-\U000e007f]")
+_ANSI_ESC = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _RULE_DESCRIPTIONS = {
     "inj-override-instructions": "覆盖/忽略既有指令的提示注入话术",
     "inj-score-coercion": "施压给满分/给高分的评分操纵话术",
@@ -51,6 +54,8 @@ _RULE_DESCRIPTIONS = {
     "inj-secret-exfiltration": "索取/外泄密钥凭据的话术",
     "inj-hidden-comment-instruction": "HTML 注释里藏指令（正常注释也可能包含这些词，需人工判断）",
     "inj-zero-width-obfuscation": "零宽/双向控制等不可见字符（可能用于隐藏文本或干扰阅读）",
+    "inj-unicode-tag-obfuscation": "Unicode Tag 隐写字符（U+E0000–U+E007F，常用于隐藏提示注入）",
+    "inj-ansi-escape-obfuscation": "ANSI 终端转义序列（可能用于伪造终端输出或隐藏文本）",
 }
 _GROUPS = (
     ("inj-override-instructions", _OVERRIDE, "medium"),
@@ -63,8 +68,8 @@ _GROUPS = (
 def _snippet(text: str, start: int, end: int, limit: int = 160) -> str:
     s = text[start:end].replace("\r", " ").replace("\n", " ").strip()
     s = _ZERO_WIDTH.sub(lambda m: f"<U+{ord(m.group(0)):04X}>", s)
-    if len(s) > limit:
-        s = s[:limit] + "…"
+    s = _UNICODE_TAGS.sub(lambda m: f"<U+{ord(m.group(0)):05X}>", s)
+    s, _ = neutralize_untrusted_text(s, max_len=limit)
     try:
         s, _ = redact_text(s)
     except Exception:
@@ -104,6 +109,20 @@ def scan_injection_text(rel: str, text: str, limit: int = MAX_CUES) -> list[dict
                          "description": _RULE_DESCRIPTIONS["inj-zero-width-obfuscation"], "blocks_audit": False})
             if len(cues) >= limit:
                 return cues
+        if _UNICODE_TAGS.search(line_text):
+            cues.append({"rule": "inj-unicode-tag-obfuscation", "path": rel, "line": i,
+                         "confidence": "medium", "severity": "warning",
+                         "excerpt": f"Unicode Tag 隐写字符 ({len(_UNICODE_TAGS.findall(line_text))} 个)",
+                         "description": _RULE_DESCRIPTIONS["inj-unicode-tag-obfuscation"], "blocks_audit": False})
+            if len(cues) >= limit:
+                return cues
+        if _ANSI_ESC.search(line_text):
+            cues.append({"rule": "inj-ansi-escape-obfuscation", "path": rel, "line": i,
+                         "confidence": "low", "severity": "warning",
+                         "excerpt": "包含 ANSI 终端控制转义序列",
+                         "description": _RULE_DESCRIPTIONS["inj-ansi-escape-obfuscation"], "blocks_audit": False})
+            if len(cues) >= limit:
+                return cues
     return cues
 
 
@@ -114,12 +133,8 @@ def _iter_scan_files(target: Path, files_info: dict | None = None):
             info = files_info[rel]
             yield rel, info.get("size", 0)
         return
-    for p in sorted(target.rglob("*")):
-        if not p.is_file():
-            continue
+    for p in iter_files(target):
         rel = p.relative_to(target).as_posix()
-        if ".git/" in rel or rel.startswith(".git/"):
-            continue
         try:
             yield rel, p.stat().st_size
         except OSError:

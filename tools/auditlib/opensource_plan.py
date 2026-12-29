@@ -11,7 +11,7 @@ import stat
 from pathlib import Path
 
 from .core import AuditError, SECRET_RULES, is_secret_like_name
-from .opensource_scan_base import DEFAULT_EXCLUDE_DIRS, DEFAULT_MAX_FILE_MB, MIB, _LOCAL_PATH_RULES, _PLACEHOLDER_HOME_NAMES, _decode_text, _default_file_excluded, _finding_allowed, _gitignore_match, _is_sensitive_dir, _is_sensitive_file, _link_reason, _local_path_mask, _looks_binary, _normalize_patterns, _parse_gitignore, _pattern_match, _review_cues, _secret_hits, _sha256_file, _split_allow_hits, redact_local_paths, REVIEW_CUE_CAP  # noqa: F401
+from .opensource_scan_base import DEFAULT_EXCLUDE_DIRS, DEFAULT_MAX_FILE_MB, HIGH_RISK_BINARY_SUFFIXES, MIB, _LOCAL_PATH_RULES, _PLACEHOLDER_HOME_NAMES, _decode_text, _default_file_excluded, _finding_allowed, _gitignore_match, _is_sensitive_dir, _is_sensitive_file, _link_reason, _local_path_mask, _looks_binary, _normalize_patterns, _parse_gitignore, _pattern_match, _review_cues, _secret_hits, _sha256_file, _split_allow_hits, redact_local_paths, REVIEW_CUE_CAP  # noqa: F401
 
 
 
@@ -41,7 +41,6 @@ def build_plan(
     target = target.resolve()
     excludes = _normalize_patterns(exclude_patterns)
     includes = _normalize_patterns(include_patterns)
-    gi_rules = _parse_gitignore(target) if use_gitignore else []
     allow = _split_allow_hits(allow_hits)
 
     out_rel = None
@@ -56,9 +55,22 @@ def build_plan(
     cues: list[dict] = []
     default_dirs_low = {d.lower() for d in DEFAULT_EXCLUDE_DIRS}
 
+    gi_cache: dict[str, list[tuple[str, bool, bool]]] = {"": _parse_gitignore(target) if use_gitignore else []}
+
+    def _active_gi(relroot: str) -> list[tuple[str, bool, bool]]:
+        if not use_gitignore:
+            return []
+        if relroot not in gi_cache:
+            parent = relroot.rsplit("/", 1)[0] if "/" in relroot else ""
+            base_rules = _active_gi(parent)
+            local_rules = _parse_gitignore(target / relroot, prefix=relroot) if relroot else []
+            gi_cache[relroot] = base_rules + local_rules
+        return gi_cache[relroot]
+
     for root, dirs, files in os.walk(target, followlinks=False):
         rp = Path(root)
         relroot = "" if rp == target else rp.relative_to(target).as_posix()
+        gi_rules = _active_gi(relroot)
         kept = []
         for name in sorted(dirs):
             p = rp / name
@@ -143,6 +155,12 @@ def build_plan(
         text, is_binary = _decode_text(blob)
         if is_binary:
             rec["binary"] = True
+            low_rel = rel.lower()
+            if any(low_rel.endswith(suf) for suf in HIGH_RISK_BINARY_SUFFIXES) or low_rel.endswith(".tar.gz"):
+                findings.append({
+                    "kind": "binary_data_risk", "rule": "binary_data_risk", "path": rel,
+                    "line": None, "preview": "高风险二进制容器/数据库文件（可能夹带私有数据，须显式排除或 --allow-hit 放行）",
+                })
             continue
         if len(cues) < REVIEW_CUE_CAP:
             cues.extend(_review_cues(text, rel)[: REVIEW_CUE_CAP - len(cues)])
