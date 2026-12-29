@@ -17,7 +17,7 @@ AI_AUDIT_ROOT = TOOLS_DIR.parent.resolve()
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from auditlib.cli import main  # noqa: E402
+from auditlib.cli import main as cli_main  # noqa: E402
 
 
 def build_argv(argv: list[str]) -> list[str]:
@@ -27,5 +27,10 @@ def build_argv(argv: list[str]) -> list[str]:
     return ["--home", str(AI_AUDIT_ROOT), *argv]
 
 
+def main(argv: list[str] | None = None) -> int:
+    raw = sys.argv[1:] if argv is None else argv
+    return int(cli_main(build_argv(list(raw))) or 0)
+
+
 if __name__ == "__main__":
-    sys.exit(main(build_argv(sys.argv[1:])))
+    sys.exit(main())

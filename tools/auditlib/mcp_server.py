@@ -21,6 +21,7 @@ from .change_review_core import (
 )
 from .change_finalize import finalize_change_review
 from .change_adjudicate import adjudicate_change_review
+from .deliverable_check import run_deliverable_check
 from .mcp_jobs import read_job, start_verify_job
 
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
@@ -54,6 +55,7 @@ TOOLS = [
                 "proposal_file": {"type": "string", "description": "未写代码的方案说明文件路径（四选一）"},
                 "goal": {"type": "string", "description": "声明的本次改动目的（用于合理性对齐）"},
                 "allowed_paths": {"type": "array", "items": {"type": "string"}, "description": "声明允许修改的路径前缀或通配模式"},
+                "allow_gate_config": {"type": "boolean", "description": "是否显式允许本次改动修改 CI/linter/测试闸门配置（默认 false 硬阻断）"},
             },
             "additionalProperties": False,
         },
@@ -104,6 +106,7 @@ TOOLS = [
                         "recommendation": {"type": "string"}, "simpler_alternative": {"type": "string"},
                         "minimal_change_opinion": {"type": "string"},
                         "test_changes_justification": {"type": "string"},
+                        "gate_changes_justification": {"type": "string"},
                     },
                 },
                 "reviewer": {"type": "string", "description": "裁判者标识（缺省取 assessment.reviewer）"},
@@ -126,6 +129,7 @@ TOOLS = [
                 "timeout": {"type": "integer", "minimum": 5, "maximum": 1200, "default": 180},
                 "baseline_dir": {"type": "string", "description": "可选：显式指定改动前基线目录（非 git 项目推荐）"},
                 "baseline_ref": {"type": "string", "description": "可选：git 项目基线 ref/commit（默认 HEAD 或 --base）"},
+                "check_new_tests_fail": {"type": "boolean", "description": "可选：TDD 红灯校验（将测试改动单独打到旧基线上运行，确认新测试会失败）"},
             },
             "required": ["cr_id", "command", "approved_by"],
             "additionalProperties": False,
@@ -142,6 +146,26 @@ TOOLS = [
             "additionalProperties": False,
         },
         "annotations": {"title": "查询后台任务进度", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "deliverable_check",
+        "description": "确定性交付物一键验货（0 模型 Token，只读）：拦截空文件、占位符（TODO/TBD/待补充等）、Markdown 空章节、损坏或空 JSON/CSV/HTML、缺失必备文本/键/列与疑似密钥泄漏。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "files": {"type": "array", "items": {"type": "string"}},
+                "dir": {"type": "string"},
+                "spec": {"type": "string"},
+                "require_text": {"type": "array", "items": {"type": "string"}},
+                "forbid_text": {"type": "array", "items": {"type": "string"}},
+                "require_json_keys": {"type": "array", "items": {"type": "string"}},
+                "require_csv_columns": {"type": "array", "items": {"type": "string"}},
+                "check_local_links": {"type": "boolean"},
+                "slug": {"type": "string"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "确定性交付物一键验货", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
     },
 ]
 
@@ -170,6 +194,7 @@ def call_tool(name: str, arguments: dict, home: Path) -> dict:
             diff_file=args.get("diff_file"), staged=bool(args.get("staged")), base=args.get("base"),
             proposal_file=args.get("proposal_file"), goal=args.get("goal") or "",
             allowed_paths=args.get("allowed_paths") or None, author="mcp-caller",
+            allow_gate_config=bool(args.get("allow_gate_config")),
         )
         out = compact_review_summary(rec)
         out["next_hint"] = ("proposal 模式：规则层无法验证；阅读 proposal_file 后调 review_change_finalize 落盘语义结论" if rec["mode"] == "proposal"
@@ -204,7 +229,8 @@ def call_tool(name: str, arguments: dict, home: Path) -> dict:
     if name == "start_change_verify":
         return start_verify_job(home, args.get("cr_id"), args.get("command"), args.get("approved_by"),
                                 slug=args.get("slug"), timeout=int(args.get("timeout") or 180),
-                                baseline_dir=args.get("baseline_dir"), baseline_ref=args.get("baseline_ref"))
+                                baseline_dir=args.get("baseline_dir"), baseline_ref=args.get("baseline_ref"),
+                                check_new_tests_fail=bool(args.get("check_new_tests_fail")))
     if name == "review_change_adjudicate":
         slug, _ = resolve_cr_location(home, args.get("cr_id"), args.get("slug"))
         return adjudicate_change_review(home, slug, args.get("cr_id"))
@@ -214,6 +240,10 @@ def call_tool(name: str, arguments: dict, home: Path) -> dict:
                                       args.get("assessment"), reviewer_arg=args.get("reviewer"))
     if name == "poll_job":
         return read_job(home, args.get("job_id"))
+    if name == "deliverable_check":
+        ov = {k: args[k] for k in ("require_text", "forbid_text", "require_json_keys", "require_csv_columns", "check_local_links") if k in args}
+        return run_deliverable_check(files=args.get("files"), dir_arg=args.get("dir"), spec_path=args.get("spec"),
+                                     overrides=ov, home=home, slug=args.get("slug"))
     raise AuditError(f"未知 MCP 工具: {name}")
 
 

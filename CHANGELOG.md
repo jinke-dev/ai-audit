@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## v1.20.0 — 2026-12-30
+
+围绕「好 AI 和坏 AI 都能稳跑通、极限稳定但不过度工程化、产出符合主人标准」做四项零依赖升级：
+
+- **防测试作弊确定性硬门禁升级（`tools/auditlib/change_tamper.py`）**：
+  - `test_tampering` 新增 **`added_test_skips`**（净新增 `@pytest.mark.skip`/`skipif`/`xfail`、`unittest.skip*`、`pytest.skip`/`xfail`、`self.skipTest`、`it.skip`/`todo`/`xit`、`t.Skip*`、`@Disabled`/`@Ignore`、`#[ignore]`），与 `fewer_tests`/`fewer_assertions` 并列独立检测，忽略纯注释行。
+  - 新增 **`gate_tampering`** 硬门禁：默认拦截修改 CI/linter/测试闸门配置（`.github/workflows/*.yml|yaml`、`pytest.ini`、`ruff.toml`、`.eslintrc*`、`tsconfig.json`、`jest/vitest.config.*` 等，以及 `pyproject.toml`/`setup.cfg` 中触及测试/lint/类型/覆盖率小节的改动，不误伤普通版本/依赖修改与 `action.yml`）与非测试源码净新增全局/无规则 lint 屏蔽（`# ruff/flake8: noqa`、`# mypy: ignore-errors`、`# pylint: skip-file`、裸 `# noqa`、`// @ts-nocheck`、裸 `/* eslint-disable */`、`#![allow(warnings|clippy::all)]`、裸 `//nolint`）；字符串字面量先剥离防误报；定向内联屏蔽（如 `# noqa: E402`、`# type: ignore`、`// @ts-ignore`）只作非阻断线索。支持 `collect --allow-gate-config`、`--allowed-paths` 或 `finalize` 的 `assessment.gate_changes_justification` 公开留痕放行。
+  - 新增 **`verify --check-new-tests-fail`**（TDD 旧基线红灯校验）：将补丁中非删除的测试改动单独打到未改 `before` 基线上运行，确认新/改测试会在旧代码上失败，拦住“在旧代码上已直接通过”的假测试（仅改文档或仅改测试时自动标 `applicable=false` 跳过）。
+  - **SARIF / MCP / Action 同步**：SARIF 新增 `AIAUD013`（error，闸门/全局屏蔽）、`AIAUD014`（error，TDD 红灯未通过）、`AIAUD015`（note，定向屏蔽线索）并改为显式 `_NOTE_RULES` 集合判断级别；MCP `review_change_collect` / `start_change_verify` / `review_change_finalize` 与 `action.yml` 同步透传新参数。
+- **主人友好型轻量产出验收与确定性验货**：
+  - `tools/auditlib/owner_criteria.py`：`acceptance` 新增 `--must "大白话标准"`（可重复）、`--checklist <md/txt>`（支持 `- [ ] 条目` 与可选 `（权重 N）`）与 `--only-custom`（仅用主人自定义 `explicit` 准则，不混入模板推断项），复用既有 `frozen_hash` / `evalset` / `evaluate --apply` 绑定机制。
+  - `tools/auditlib/deliverable_check.py`：新增 `auditkit deliverable-check`（及 MCP 只读工具 `deliverable_check`），0 Token 一键抓 0 字节/空白文件、占位符（`TODO`/`TBD`/`FIXME`/`Lorem ipsum`/`待补充`/`待填写`/`占位符`/`{{...}}`）、Markdown 空章节与断链、损坏/空 JSON/CSV/HTML、缺失必备文本/键/列与疑似密钥（脱敏预览）。
+- **10 秒现场演示与标准可安装入口**：新增 `examples/catch-ai-cheating-demo/run_demo.py`（零网络、临时沙盒自动清理，现场演示拦住 `@pytest.mark.skip`、假永绿测试与 `TODO`/空章节交付物）；`pyproject.toml` 补 `[build-system]`、`[tool.setuptools]` 与零依赖控制台脚本 `auditkit` / `ai-audit` / `ai-audit-mcp`（`tools/ai_bridge.py` 增 `main()`）；`.gitignore` 排除 `.workbuddy-ai/` 防止本机记忆进入开源包。
+- **Skill 三阶段渐进式披露与 `AGENTS.md` 瘦身（`skills/ai-audit/`）**：主 `SKILL.md` 精简为约 85 行的默认 3 步轨道 + 6 条硬规程（清理 `<AIB>` 残留）；进阶命令迁入 `references/advanced.md`，独立审核员「只判不改」模板迁入 `references/reviewer-prompt.md`；`bridge_integrate.py` 同步渲染安装/校验/卸载 `references/*.md`（凭 `ai-audit-reference` 标记，保留非本工具文件）；精简 `AGENTS.md` 冗余措辞，使 `AGENTS.md + README.md` 远低于 25,000 字符预算阈值。
+- **`change_tamper.py` 边界加固**：`pyproject.toml`/`setup.cfg` 改为逐行状态机跟踪当前小节，避免 `[project]`/`[tool.setuptools]` 改动紧邻 `[tool.ruff]` 上下文行时误报。
+- **文档与版本同步**：`README.md` / `README.en.md` 突出 Guard + Review + Score 三层护栏、10 秒演示、`pip install -e .` 与 4 步快速上手，同步 `docs/SARIF与GitHubAction.md`、`docs/命令参考.md` 与 `1.20.0` 版本号。
+
 ## v1.19.0 — 2026-12-29
 
 - **新增 `deepchecks.failopen` 静默吞错/降级线索扫描**（补入必看规则）：扫描非测试源码中 broad `except` 静默 `pass` / `return []`/`None`/`{}`、空赋值降级与行尾注释块，识别「加分项/不挡出稿/fail-open」降级措辞并按文件聚合；仅作审计线索不计分、不改 complete 门槛，须由审计员抽样反证并过 §7 五问。附 `tests/test_failopen_scan.py` 回归测试。

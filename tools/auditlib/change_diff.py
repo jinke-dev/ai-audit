@@ -68,7 +68,8 @@ def _finalize_entry(cur: dict) -> dict:
                 new_ln += 1
         clean_hunks.append({
             "old_start": h["old_start"], "old_count": h["old_count"],
-            "new_start": h["new_start"], "new_count": h["new_count"], "lines": hlines,
+            "new_start": h["new_start"], "new_count": h["new_count"],
+            "header": str(h.get("header") or ""), "lines": hlines,
             "no_newline_at": list(h.get("no_newline_at") or []),
         })
     return {
@@ -83,12 +84,14 @@ def parse_unified_diff(text: str) -> dict:
     files: list[dict] = []
     cur: dict | None = None
     cur_hunk: dict | None = None
+    old_rem = new_rem = 0
 
     def flush_cur():
-        nonlocal cur
+        nonlocal cur, old_rem, new_rem
         if cur is not None:
             files.append(_finalize_entry(cur))
             cur = None
+        old_rem = new_rem = 0
 
     raw_lines = (text or "").splitlines()
     has_diff_marker = any(l.startswith(("diff --git ", "--- ", "@@ ")) for l in raw_lines[:50])
@@ -96,6 +99,25 @@ def parse_unified_diff(text: str) -> dict:
         raise AuditError("提供的 --diff 内容不像 unified diff（缺少 ---/+++ 或 diff --git 头）")
 
     for line in raw_lines:
+        if cur_hunk is not None and cur is not None and (old_rem > 0 or new_rem > 0):
+            if line.startswith(("+", "-", " ")):
+                cur_hunk["lines"].append([line[0], line[1:]])
+                if line[0] in ("-", " "):
+                    old_rem = max(0, old_rem - 1)
+                if line[0] in ("+", " "):
+                    new_rem = max(0, new_rem - 1)
+                continue
+            if line == "" and not cur_hunk["lines"]:
+                continue
+            if line.startswith("\\"):
+                if cur_hunk["lines"]:
+                    nn = cur_hunk.setdefault("no_newline_at", [])
+                    li = len(cur_hunk["lines"]) - 1
+                    if li not in nn:
+                        nn.append(li)
+                continue
+            cur_hunk = None
+            old_rem = new_rem = 0
         if line.startswith("diff --git "):
             flush_cur()
             cur = {"hunks": [], "old_path": None, "path": None, "new_file": False, "deleted_file": False}
@@ -143,10 +165,15 @@ def parse_unified_diff(text: str) -> dict:
             continue
         m = _HUNK_RE.match(line)
         if m and cur is not None:
+            h_tail = line[m.end():].strip()
+            oc = int(m.group(2)) if m.group(2) is not None else 1
+            nc = int(m.group(4)) if m.group(4) is not None else 1
             cur_hunk = {
-                "old_start": int(m.group(1)), "old_count": int(m.group(2) or 1),
-                "new_start": int(m.group(3)), "new_count": int(m.group(4) or 1), "lines": [],
+                "old_start": int(m.group(1)), "old_count": oc,
+                "new_start": int(m.group(3)), "new_count": nc,
+                "header": h_tail, "lines": [],
             }
+            old_rem, new_rem = oc, nc
             cur["hunks"].append(cur_hunk)
             continue
         if cur_hunk is not None and cur is not None:

@@ -17,6 +17,7 @@ from .core import (
 from .scoring import normalize_weights
 from .boundary_eval import compute_boundary_coverage, normalize_boundary_labels, parse_boundary_spec, sample_from_file
 from .freeze_integrity import compute_frozen_hash, compute_samples_hash, verify_freeze_inputs
+from .owner_criteria import load_owner_criteria
 
 
 def _select_samples_payload(base: Path, count: int, seed: int, exts) -> dict:
@@ -38,23 +39,16 @@ def _select_samples_payload(base: Path, count: int, seed: int, exts) -> dict:
     items_sorted = sorted(items, key=lambda x: (x["mtime"], x["rel"]))
     selected = []
     if len(items_sorted) <= count:
-        for it in reversed(items_sorted):
-            rec = dict(it); rec["role"] = "all"
-            selected.append(rec)
+        for it in reversed(items_sorted): selected.append({**it, "role": "all"})
     elif count == 1:
-        rec = dict(items_sorted[-1]); rec["role"] = "latest"
-        selected.append(rec)
+        selected.append({**items_sorted[-1], "role": "latest"})
     else:
-        latest = items_sorted[-1]
-        earliest = items_sorted[0]
+        latest, earliest = items_sorted[-1], items_sorted[0]
         chosen_keys = {latest["rel"], earliest["rel"]}
-        rec = dict(latest); rec["role"] = "latest"; selected.append(rec)
-        rec = dict(earliest); rec["role"] = "earliest"; selected.append(rec)
+        selected.extend([{**latest, "role": "latest"}, {**earliest, "role": "earliest"}])
         remaining = [it for it in items_sorted if it["rel"] not in chosen_keys]
-        k = min(count - 2, len(remaining))
-        rng = random.Random(seed)
-        for it in rng.sample(remaining, k):
-            rec = dict(it); rec["role"] = "random"; selected.append(rec)
+        for it in random.Random(seed).sample(remaining, min(count - 2, len(remaining))):
+            selected.append({**it, "role": "random"})
     samples = []
     for it in selected:
         samples.append({"path": it["path"], "rel": it["rel"], "role": it["role"], "size": it["size"],
@@ -68,13 +62,19 @@ def cmd_acceptance(args) -> int:
     adir = audit_dir(home, slug)
     profile = load_json(adir / "profile.json")
     acceptance = load_json(home / "rubric" / "acceptance.v1.json")
+    only_custom = bool(getattr(args, "only_custom", False))
     templates = {t["id"]: t for t in acceptance["templates"]}
-    tid = args.template or profile.get("suggested_template") or "T-GENERIC"
-    if tid not in templates:
-        raise AuditError(f"未知验收模板: {tid}；可选: {', '.join(sorted(templates))}")
-    tpl = templates[tid]
-    criteria = [{"id": c["id"], "name": c["name"], "weight": float(c["weight"]),
-                 "source": "template:" + tid, "basis": "inferred"} for c in tpl["criteria"]]
+    tid = args.template or ("T-OWNER-CUSTOM" if only_custom else (profile.get("suggested_template") or "T-GENERIC"))
+    if only_custom and not args.template:
+        tpl_name = "主人自定义验收标准"
+        criteria = []
+    else:
+        if tid not in templates:
+            raise AuditError(f"未知验收模板: {tid}；可选: {', '.join(sorted(templates))}")
+        tpl = templates[tid]
+        tpl_name = tpl["name"]
+        criteria = [] if only_custom else [{"id": c["id"], "name": c["name"], "weight": float(c["weight"]),
+                                            "source": "template:" + tid, "basis": "inferred"} for c in tpl["criteria"]]
 
     if args.criteria:
         cpath = Path(args.criteria).resolve()
@@ -97,36 +97,35 @@ def cmd_acceptance(args) -> int:
             criteria.append({"id": cid, "name": str(c["name"]).strip(), "weight": float(w),
                              "source": str(c.get("source") or ("requirements_file:" + cpath.name)), "basis": basis})
 
+    owner_items = load_owner_criteria(getattr(args, "must", None), getattr(args, "checklist", None),
+                                      existing_ids={x["id"] for x in criteria})
+    criteria.extend(owner_items)
+    if only_custom and not criteria:
+        raise AuditError("--only-custom 需要至少提供一条主人验收准则（--must、--checklist 或 --criteria）")
+
     active = _active_flags(profile)
 
     def has_any(crits, ids, keyword):
         return any(c["id"] in ids or keyword in c["name"] for c in crits)
 
     rules = [
-        ("has_llm", "d_fact", "事实准确性（AI 生成内容核查）", 15,
-         lambda t, cr: not has_any(cr, {"fact"}, "事实")),
-        ("has_financial_calc", "d_numeric", "数值计算准确性（成本/利润复算）", 15,
-         lambda t, cr: not has_any(cr, {"profit_accuracy", "calculation_accuracy"}, "数值")),
-        ("has_generated_content", "d_compliance", "内容合规性复检", 10,
-         lambda t, cr: ("has_llm" in active or "has_web" in active) and t != "T-CONTENT" and not has_any(cr, {"compliance"}, "合规")),
-        ("has_external_api", "d_source", "外部数据来源可信度与完整性", 10,
-         lambda t, cr: t not in {"T-SELECT", "T-DATA"} and not has_any(cr, {"cost_credibility", "source_credibility"}, "来源")),
-        ("has_web", "d_stability", "服务稳定性与可用性", 10,
-         lambda t, cr: t != "T-SOFT" and not has_any(cr, {"stability"}, "稳定")),
+        ("has_llm", "d_fact", "事实准确性（AI 生成内容核查）", 15, lambda t, cr: not has_any(cr, {"fact"}, "事实")),
+        ("has_financial_calc", "d_numeric", "数值计算准确性（成本/利润复算）", 15, lambda t, cr: not has_any(cr, {"profit_accuracy", "calculation_accuracy"}, "数值")),
+        ("has_generated_content", "d_compliance", "内容合规性复检", 10, lambda t, cr: ("has_llm" in active or "has_web" in active) and t != "T-CONTENT" and not has_any(cr, {"compliance"}, "合规")),
+        ("has_external_api", "d_source", "外部数据来源可信度与完整性", 10, lambda t, cr: t not in {"T-SELECT", "T-DATA"} and not has_any(cr, {"cost_credibility", "source_credibility"}, "来源")),
+        ("has_web", "d_stability", "服务稳定性与可用性", 10, lambda t, cr: t != "T-SOFT" and not has_any(cr, {"stability"}, "稳定")),
     ]
-    for flag, cid, cname, w, cond in rules:
-        if flag in active and not any(c["id"] == cid for c in criteria) and cond(tid, criteria):
-            criteria.append({"id": cid, "name": cname, "weight": float(w),
-                             "source": "derived:" + flag, "basis": "inferred"})
+    if not only_custom:
+        for flag, cid, cname, w, cond in rules:
+            if flag in active and not any(c["id"] == cid for c in criteria) and cond(tid, criteria):
+                criteria.append({"id": cid, "name": cname, "weight": float(w), "source": "derived:" + flag, "basis": "inferred"})
 
     norm = normalize_weights([(c["id"], d(c["weight"])) for c in criteria])
     for c in criteria:
         c["weight"] = float(norm[c["id"]])
     weight_sum = float(sum(d(c["weight"]) for c in criteria))
-
     boundary_reqs = normalize_boundary_labels(args.boundaries)
-
-    frozen_core = {"template": tid, "template_name": tpl["name"], "criteria": criteria,
+    frozen_core = {"template": tid, "template_name": tpl_name, "criteria": criteria,
                    "level_anchors": acceptance.get("level_anchors", {}), "sampling": acceptance.get("sampling", {})}
     # 仅在显式声明业务边界要求时纳入 frozen_core：未声明的旧调用 frozen_hash 完全不变（向后兼容）
     if boundary_reqs:

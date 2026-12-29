@@ -95,8 +95,17 @@ def finalize_change_review(home: Path, slug: str, cr_id: str, verdict_raw: str,
                               "evidence": ev, "refutation": str(f.get("refutation") or "")})
 
     p01 = [f for f in norm_findings if f["priority"] in {"P0", "P1"}]
-    tt_justification = str(assessment.get("test_changes_justification") or "").strip()
-    blockers = hard_blockers_for_approve(rec, allow_test_tampering=bool(tt_justification))
+    raw_tt = assessment.get("test_changes_justification")
+    raw_gt = assessment.get("gate_changes_justification")
+    if raw_tt is not None and not isinstance(raw_tt, str):
+        errors.append("assessment.test_changes_justification 必须是字符串")
+    if raw_gt is not None and not isinstance(raw_gt, str):
+        errors.append("assessment.gate_changes_justification 必须是字符串")
+    tt_justification = raw_tt.strip() if isinstance(raw_tt, str) else ""
+    gt_justification = raw_gt.strip() if isinstance(raw_gt, str) else ""
+    blockers = hard_blockers_for_approve(
+        rec, allow_test_tampering=bool(tt_justification), allow_gate_tampering=bool(gt_justification),
+    )
     v = rec.get("verify") or {}
     if verdict == "approve":
         if blockers:
@@ -130,6 +139,7 @@ def finalize_change_review(home: Path, slug: str, cr_id: str, verdict_raw: str,
         "notes": notes, "findings": norm_findings,
         "minimal_change_opinion": str(assessment.get("minimal_change_opinion") or ""),
         "test_changes_justification": tt_justification,
+        "gate_changes_justification": gt_justification,
         "simpler_alternative": str(assessment.get("simpler_alternative") or ""),
         "recommendation": str(assessment.get("recommendation") or ""),
         "hard_blockers_at_finalize": blockers,
@@ -175,6 +185,8 @@ def render_markdown(rec: dict) -> str:
         ]
         if fin.get("test_changes_justification"):
             lines.insert(len(lines) - 1, f"- **测试删改豁免理由（test_changes_justification）**：{fin['test_changes_justification']}")
+        if fin.get("gate_changes_justification"):
+            lines.insert(len(lines) - 1, f"- **闸门配置/屏蔽豁免理由（gate_changes_justification）**：{fin['gate_changes_justification']}")
     else:
         lines += ["## 1. 最终判定", "", "尚未 finalize（仅完成确定性检查/沙盒验证；如需语义判定请运行 review-change finalize）。", ""]
 
@@ -206,14 +218,19 @@ def render_markdown(rec: dict) -> str:
     lines.append(f"- 超出声明允许路径范围：{len(hc.get('scope_violations') or [])} 个文件")
     lines.append(f"- 新增行疑似密钥：{hc.get('secret_leak_count', 0)} 处")
     tt_count = (hc.get("test_tampering") or {}).get("count", 0)
+    gt_count = (hc.get("gate_tampering") or {}).get("count", 0)
     fin_tt = (rec.get("final") or {}).get("test_changes_justification") or ""
-    lines.append(f"- 删除测试文件/净减少测试断言检测：{tt_count} 个文件命中" + ("（裁判已写明豁免理由并留痕，见第 1 节）" if (tt_count and fin_tt) else ""))
-    blockers_now = hard_blockers_for_approve(rec, allow_test_tampering=bool(fin_tt))
+    fin_gt = (rec.get("final") or {}).get("gate_changes_justification") or ""
+    lines.append(f"- 删除测试文件/净减少测试断言或新增跳过标记：{tt_count} 处命中" + ("（裁判已写明豁免理由并留痕，见第 1 节）" if (tt_count and fin_tt) else ""))
+    lines.append(f"- 闸门配置改动/全局 lint 屏蔽：{gt_count} 处命中" + ("（裁判已写明豁免理由并留痕，见第 1 节）" if (gt_count and fin_gt) else ""))
+    blockers_now = hard_blockers_for_approve(rec, allow_test_tampering=bool(fin_tt), allow_gate_tampering=bool(fin_gt))
     lines.append(f"- **当前影响 approve 的硬阻断项**：{('；'.join(blockers_now)) if blockers_now else '无'}")
     cues = rec.get("cues") or {}
     cue_msgs = []
     if cues.get("no_test_change"):
         cue_msgs.append("改了核心代码但本次未改任何测试文件（测试缺口线索）")
+    if cues.get("linter_suppressions_added"):
+        cue_msgs.append(f"非测试源码新增定向 inline lint/类型屏蔽 {cues['linter_suppressions_added']} 处（非阻断线索）")
     if cues.get("dependency_changes"):
         cue_msgs.append("依赖清单文件有新增内容，请确认新依赖是否必要")
     if cues.get("large_change_set"):
@@ -236,6 +253,13 @@ def render_markdown(rec: dict) -> str:
         if v.get("patch_error"):
             lines.append(f"- 补丁应用失败原因（patch_error）：{v.get('patch_error')}")
         lines.append(f"- 架构新增硬问题：{', '.join(v.get('arch_hard_issues') or []) or '无'}")
+        tdd = v.get("tdd_check") or {}
+        if tdd.get("requested"):
+            if not tdd.get("applicable"):
+                lines.append(f"- TDD 旧基线红灯校验：跳过（{tdd.get('reason') or '不适用'}）")
+            else:
+                st_tdd = "通过（新测试在旧代码上红灯）" if tdd.get("passed") else f"未通过（{tdd.get('error') or '新测试在旧代码基线上已直接通过'}）"
+                lines.append(f"- TDD 旧基线红灯校验：{st_tdd}")
         vw = v.get("verify_warnings") or []
         if vw:
             lines.append("- 验证提示（verify_warnings，如模糊匹配或基线状态说明）：")

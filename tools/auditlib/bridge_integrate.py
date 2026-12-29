@@ -14,6 +14,7 @@ from .core import AuditError, home_dir, now_iso, write_json
 from .bridge_common import AI_AUDIT_HOME, pick_python_interpreter
 
 SHIM_MARKER = "ai-audit-bridge shim"
+REF_MARKER = "ai-audit-reference"
 KNOWN_HARNESS_SKILL_DIRS = {
     "claude-code": ".claude/skills",
     "codex": ".codex/skills",
@@ -25,11 +26,7 @@ KNOWN_HARNESS_SKILL_DIRS = {
 }
 
 
-def render_skill_text(skills_dir: Path | None = None, python_bin: str | None = None) -> str:
-    tpl_path = AI_AUDIT_HOME / "skills" / "ai-audit" / "SKILL.md"
-    if not tpl_path.is_file():
-        raise AuditError(f"仓库内缺少 Skill 模板: {tpl_path}")
-    tpl = tpl_path.read_text(encoding="utf-8")
+def _render_template_text(tpl: str, skills_dir: Path | None = None, python_bin: str | None = None) -> str:
     py = (python_bin or pick_python_interpreter()).replace("\\", "/")
     bridge_py = (AI_AUDIT_HOME / "tools" / "ai_bridge.py").as_posix()
     auditkit_py = (AI_AUDIT_HOME / "tools" / "auditkit.py").as_posix()
@@ -38,6 +35,18 @@ def render_skill_text(skills_dir: Path | None = None, python_bin: str | None = N
                .replace("{{BRIDGE_PY}}", bridge_py)
                .replace("{{AUDITKIT_PY}}", auditkit_py)
                .replace("{{SHARED_SKILLS_DIR}}", (skills_dir or Path.home() / ".agents" / "skills").as_posix()))
+
+
+def render_skill_text(skills_dir: Path | None = None, python_bin: str | None = None) -> str:
+    tpl_path = AI_AUDIT_HOME / "skills" / "ai-audit" / "SKILL.md"
+    if not tpl_path.is_file():
+        raise AuditError(f"仓库内缺少 Skill 模板: {tpl_path}")
+    return _render_template_text(tpl_path.read_text(encoding="utf-8"), skills_dir, python_bin)
+
+
+def _reference_files() -> list[Path]:
+    ref_dir = AI_AUDIT_HOME / "skills" / "ai-audit" / "references"
+    return sorted(p for p in ref_dir.glob("*.md") if p.is_file()) if ref_dir.is_dir() else []
 
 
 def _visible_harnesses(skills_dir: Path) -> list[str]:
@@ -87,6 +96,11 @@ def install_all(skills_dir: Path | None = None, shim_dir: Path | None = None, py
     skill_target = skills_dir / "ai-audit" / "SKILL.md"
     skill_text = render_skill_text(skills_dir, py)
     sk_res = _write_with_backup(skill_target, skill_text, marker="name: ai-audit")
+    ref_results = []
+    for src_ref in _reference_files():
+        dst_ref = skills_dir / "ai-audit" / "references" / src_ref.name
+        rendered = _render_template_text(src_ref.read_text(encoding="utf-8"), skills_dir, py)
+        ref_results.append(_write_with_backup(dst_ref, rendered, marker=REF_MARKER))
 
     py_posix = py.replace("\\", "/")
     bridge_posix = (AI_AUDIT_HOME / "tools" / "ai_bridge.py").as_posix()
@@ -100,7 +114,7 @@ def install_all(skills_dir: Path | None = None, shim_dir: Path | None = None, py
                   for p in os.environ.get("PATH", "").split(os.pathsep) if p)
     return {
         "ok": True, "skills_dir": str(skills_dir), "shim_dir": str(shim_dir),
-        "python_interpreter": py, "skill": sk_res, "shims": [sh_res, cmd_res],
+        "python_interpreter": py, "skill": sk_res, "references": ref_results, "shims": [sh_res, cmd_res],
         "shim_dir_on_path": on_path,
         "visible_in_harnesses": _visible_harnesses(skills_dir),
         "note": "共享技能目录下的改动会被所有指向该目录的 harness 立即看到；终端快捷命令 ai-audit 在任何 cwd 都写档案到 ai-audit 仓库",
@@ -113,6 +127,19 @@ def uninstall_all(skills_dir: Path | None = None, shim_dir: Path | None = None) 
     removed, kept = [], []
 
     skill_target = skills_dir / "ai-audit" / "SKILL.md"
+    ref_dir = skills_dir / "ai-audit" / "references"
+    if ref_dir.is_dir():
+        for rp in sorted(ref_dir.glob("*.md")):
+            txt = rp.read_text(encoding="utf-8", errors="replace")
+            if REF_MARKER in txt:
+                rp.unlink()
+                removed.append(str(rp))
+            else:
+                kept.append(f"{rp}（非本工具生成的参考文件，保留不动）")
+        try:
+            ref_dir.rmdir()
+        except OSError:
+            pass
     if skill_target.is_file():
         skill_target.unlink()
         removed.append(str(skill_target))
@@ -139,9 +166,19 @@ def status_all(skills_dir: Path | None = None, shim_dir: Path | None = None) -> 
     sh, cmd = _shim_paths(shim_dir)
     on_path = any(os.path.normcase(str(Path(p).resolve())) == os.path.normcase(str(shim_dir))
                   for p in os.environ.get("PATH", "").split(os.pathsep) if p)
-    up_to_date = sk.is_file() and sk.read_text(encoding="utf-8") == render_skill_text(skills_dir, pick_python_interpreter())
+    py = pick_python_interpreter()
+    refs = _reference_files()
+    refs_up_to_date = all(
+        (skills_dir / "ai-audit" / "references" / r.name).is_file()
+        and (skills_dir / "ai-audit" / "references" / r.name).read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+        == _render_template_text(r.read_text(encoding="utf-8"), skills_dir, py).replace("\r\n", "\n")
+        for r in refs
+    )
+    up_to_date = (sk.is_file() and sk.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n") == render_skill_text(skills_dir, py).replace("\r\n", "\n")
+                  and refs_up_to_date)
     return {
         "installed_skill": sk.is_file(), "skill_path": str(sk), "skill_up_to_date_with_template": up_to_date,
+        "references_up_to_date": refs_up_to_date, "references_count": len(refs),
         "posix_shim_exists": sh.is_file(), "cmd_shim_exists": cmd.is_file(),
         "shim_dir": str(shim_dir), "shim_dir_on_path": on_path,
         "visible_in_harnesses": _visible_harnesses(skills_dir),

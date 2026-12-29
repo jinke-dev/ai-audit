@@ -32,6 +32,7 @@ from .sarif import cmd_sarif
 from .injection import cmd_injection_scan
 from .hotspots import cmd_hotspots
 from .sonar import cmd_sonar
+from .owner_criteria import add_owner_acceptance_args
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="auditkit.py", description="AI 工程审计确定性工具（V1）")
@@ -147,6 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--slug", required=True)
     p.add_argument("--template")
     p.add_argument("--criteria")
+    add_owner_acceptance_args(p)
     p.add_argument("--boundaries", nargs="+", default=None, help="冻结验收要求的业务边界标签（如 empty_input max_size invalid_input），纳入冻结哈希；样本集漏配时判 incomplete")
     p.add_argument("--force", action="store_true")
     p.add_argument("--note")
@@ -173,10 +175,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("round", help="审计轮次：保存、列表、对比、趋势")
     p.add_argument("--slug", required=True)
-    p.add_argument("--save", action="store_true")
-    p.add_argument("--note")
-    p.add_argument("--list", dest="list_rounds", action="store_true")
-    p.add_argument("--compare", nargs=2, type=int, metavar=("N1", "N2"))
+    p.add_argument("--save", action="store_true"); p.add_argument("--note")
+    p.add_argument("--list", dest="list_rounds", action="store_true"); p.add_argument("--compare", nargs=2, type=int, metavar=("N1", "N2"))
     p.add_argument("--trend", action="store_true")
     p.set_defaults(func=cmd_round)
 

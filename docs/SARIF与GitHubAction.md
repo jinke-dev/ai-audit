@@ -4,8 +4,8 @@
 
 `review-change` 有两层结论，永远不混在一起：
 
-- **确定性层**：越界路径、超出 `allowed_paths`、新增行密钥、删改测试、沙盒回归、
-  包/构建回归、补丁失败、架构硬冲击（新增上帝文件 / 循环依赖）。这一层只由脚本按规则算，
+- **确定性层**：越界路径、超出 `allowed_paths`、新增行密钥、删改/跳过测试、改动 CI/linter/测试闸门配置或非测试源码新增全局 lint 屏蔽、沙盒回归、
+  包/构建回归、补丁失败、TDD 旧基线红灯校验失败（`--check-new-tests-fail`）、架构硬冲击（新增上帝文件 / 循环依赖）。这一层只由脚本按规则算，
   导出为 **SARIF `level: error`**，并决定退出码。
 - **语义层**：宿主 AI 对需求合理性、更简替代方案的评审意见（`review-change finalize`）。
   它永远不进入这里的阻断退出码，只作人工/PR 评论参考。SARIF 里也不包含语义层意见。
@@ -13,12 +13,12 @@
 ## 一条命令：纯规则裁决
 
 ```bash
-# 1) 采集改动（示例：与某 git 基线比较）
+# 1) 采集改动（示例：与某 git 基线比较；如确需改 CI/linter/测试配置可加 --allow-gate-config）
 python tools/auditkit.py review-change collect --target . --slug my-pr --base origin/main --goal "修复导出"
 #   记下返回的 cr_id
 
-# 2) 在隔离 before/after 副本跑测试（需要用户对确切命令的确认；CI 中 workflow 文件即授权）
-python tools/auditkit.py review-change verify --cr-id cr-... --command "python -m pytest -q" --approve <确认人>
+# 2) 在隔离 before/after 副本跑测试（需要用户对确切命令的确认；CI 中 workflow 文件即授权；可加 --check-new-tests-fail 校验新测试在旧代码上红灯）
+python tools/auditkit.py review-change verify --cr-id cr-... --command "python -m pytest -q" --check-new-tests-fail --approve <确认人>
 
 # 3) 纯规则裁决：不接收调用方 verdict
 python tools/auditkit.py review-change adjudicate --cr-id cr-...
@@ -52,7 +52,7 @@ MCP 也已提供 `review_change_adjudicate` 与 `review_change_finalize` 两个�
 | `AIAUD001` | 非法/越界 diff 路径 | error |
 | `AIAUD002` | 超出 `allowed_paths` | error |
 | `AIAUD003` | 新增行疑似密钥 | error |
-| `AIAUD004` | 删除测试/净减少测试断言 | error |
+| `AIAUD004` | 删除测试/净减少测试断言/净新增跳过标记 | error |
 | `AIAUD005` | 沙盒新增失败测试 | error |
 | `AIAUD006` | 沙盒新增失败包/构建失败 | error |
 | `AIAUD007` | 补丁无法在干净基线副本应用 | error |
@@ -61,6 +61,9 @@ MCP 也已提供 `review_change_adjudicate` 与 `review_change_finalize` 两个�
 | `AIAUD010` | 规则层 FAIL 兜底 | error |
 | `AIAUD011` | 沙盒验证非阻断提示 | note |
 | `AIAUD012` | 新增超大模块线索 | note |
+| `AIAUD013` | 改动 CI/linter/测试闸门配置或非测试源码新增全局/无规则 lint 屏蔽 | error |
+| `AIAUD014` | TDD 旧基线红灯校验未通过（新/改测试在旧代码基线上已直接通过） | error |
+| `AIAUD015` | 非测试源码新增定向内联 lint/类型屏蔽线索（非阻断） | note |
 
 定位使用仓库相对的 POSIX URI（正斜杠、无盘符/绝对路径）。对于非法/穿越路径，不伪造
 一个看似合法的 `artifactLocation`，路径原文只保留在消息里。`sarif --fail-on none` 仅导出；
