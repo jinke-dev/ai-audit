@@ -1,6 +1,6 @@
 # AGENTS.md — 执行规程
 
-本文件是 ai-audit 的核心执行规范。产品有四条主闭环：① 用证据做工程化审计、最小必要改造与验证（够用、可维护、**不过度工程化**，尤其是非工程化或 AI 生成的项目）；② 在过程中按需教学让使用者真正学懂；③ 经联网调研→候选→沙盒→独立复核→受控合并保持知识先进；④ 帮私有项目脱敏、整理并安全开源。**这不是 AI 安全审计/渗透测试/合规认证**；证据、改动门禁与反作弊是底座。本文件只写角色、硬边界与门禁契约；CLI 参数细则见 `docs/命令参考.md`，专项步骤见 `docs/专项规程.md`（S0–S5），设计依据见 `docs/架构设计报告.md`。
+本文件是 ai-audit 的核心执行规范。产品有四条主闭环：① 用证据做工程化审计、最小必要改造与验证（够用、可维护、**不过度工程化**，尤其是非工程化或 AI 生成的项目）；② 在过程中按需教学让使用者真正学懂；③ 经联网调研→候选→沙盒→独立复核→受控合并保持知识先进；④ 帮私有项目脱敏、整理并安全开源。**这不是 AI 安全审计/渗透测试/合规认证**；证据、改动门禁与反作弊是底座。本文件只写角色、硬边界与门禁契约；CLI 参数细则见 `docs/命令参考.md`，专项步骤见 `docs/专项规程.md`（S0–S6），设计依据见 `docs/架构设计报告.md`。
 
 ## 1. 角色与范围
 
@@ -56,6 +56,7 @@
    - `sec-egress`：外部数据发往第三方模型/服务的外发边界与脱敏。
    - `doc-claims-executed`：`documented_commands` 验真/自检命令逐条实测；文档称可用实测失败即发现。
    - `eff-cost-recompute`：成本、积分、调用次数汇总与来源复算对账。
+- `failopen`（`deepchecks.failopen`，可选线索但必看）：非测试源码里 broad except 静默 `pass/return []/None/{}` 与“加分项/不挡出稿/fail-open”降级字样。审计员必须抽样反证：关键产出链路（取图、证据、外部接口）失败是否有硬闸/告警/缺口记录，还是静默降级成空产出仍能过发布；有证据就列 P0/P1，不得因为测试全绿或文档称“已工程化”跳过。
 3. **B 类抽样与业务边界冻结**：有交付索引（`runs/current.json`/`current.json`/`manifest.json` 等）时样本集须含至少一个索引主交付物（`primary_deliverables` 可查；跨目录用 `evalset --files`）。业务边界用 `acceptance --boundaries` 纳入 `frozen_hash`、`evalset --boundary 标签=路径` 配齐：漏配（`boundary_coverage.missing` 非空）判 incomplete，手改被 `evaluation_binding` 拒，边界样本非 pass 对应准则不能 L3。`evaluate`/`score`/`validate` 会从内容复算 `frozen_hash` 与 `samples_hash`（v2 覆盖 `boundaries`，已声明边界时拒 v1 降级哈希）并在 `scores.json` 强校 `boundary_coverage`。未声明边界的旧项目兼容，但报告须写明“未专门冻结业务边界样本”，不得把 L3 解读为边界已验收。
 4. **证据反稀释**：`rubric.gates.single_pass.max_evidence_reuse_for_L3` 默认 8。L3+ 项引用的 E2+ 证据若全部被超过 8 个检查项共用，判证据稀释、incomplete；须补项级 E2+/E3 证据或降级，不得一份测试通过撑几十项。
 5. **本轮闭环**：本轮已看到的事实（diff、生成物、文档数字、模块规模等）构成缺陷的，必须本轮升为 finding、落到对应检查项等级或扣分并写进报告第 2/10 节，不得“先记小问题等下轮”。
@@ -74,6 +75,12 @@
 ### 3.7 编码 Agent 护栏专项（按需，不计入 A/B/C）
 
 完整五步见 `docs/专项规程.md` S0。触发条件：`scan.json.coding_agent_surface.applicable` 为 true 或用户明确询问；不触发时报告附录写“不适用（不证明项目未用编码 Agent）”。先跑 `agentchecks` 写 `agentchecks.json`（v1.17 起含 MCP 配置与 Skill 脚本引用线索）：`cues` 只是线索不计分、不改 complete，须逐条反证过 §7 五问，不能证明是真实问题写 KEEP/DEFER/维持现状，不把厂商配置当通用标准。AUDIT 不改被审 Agent 配置/钩子/CI；实跑命令遵守 S2 审批纪律。报告第 18 项后加附录“编码 Agent 护栏专项（可选，不计入评分）”，证据入 `evidence.jsonl`，P0/P1 仍引主 rubric 适用项。
+
+### 3.8 自身缺口与受控自我进化（selfgap，按需，不计分、不改门禁）
+
+审计/改造任何项目（含被 Skill/CLI 跨工作区调用）时发现**本系统自身**的功能缺失、审计盲区、误报/漏报、流程或文档缺口：`auditkit selfgap scan --slug <slug>` 取确定性线索（只读本仓库档案、不访问被审项目；线索不是结论，须逐条反证）→ 确认成立的用 `selfgap note --entry <file>` 记录（证据须为本仓库内真实存在的相对定位；必须答五问；`gate_impact` 只允许 none/tighten；含密钥或绝对路径直接拒绝且不落盘）→ 非作者独立复核 `selfgap review`（同上下文自审不能 pass）→ `selfgap promote` 只产受控任务单 → 用户明确授权后按 §11 实施并用 `review-change` 评审 → `selfgap resolve --cr-id` 凭**本仓库自身**的改动评审关单。
+
+硬边界：selfgap **不修改** tools/、rubric/、AGENTS.md、docs/ 与任何被审项目文件，也不构成任何授权；自我进化不得放宽既有门禁、证据要求、独立复核或测试覆盖；报告第 17 节列出本轮记录的自身缺口 ID（无则写「本轮未记录自身缺口」）。
 
 ## 4. 证据、五态与评级
 
@@ -144,13 +151,14 @@
 
 ## 13. 专项能力规程索引与核心硬约束（V2–V4 / intake / 跨环境）
 
-完整步骤与参数见 **`docs/专项规程.md`**（S1–S5）与 **`docs/命令参考.md`**；跨专项硬约束：
+完整步骤与参数见 **`docs/专项规程.md`**（S1–S6）与 **`docs/命令参考.md`**；跨专项硬约束：
 
 - **V2 验收与评测（S1）**：先 `acceptance` 再 `checklist`；`evaluate --apply` 汇总，L3 须完整覆盖全部冻结样本（partial/fail/unknown 或未提供新鲜结论最高 L2）；`score`+`validate` 后 `round --save`；多评分用 `consistency` 查漂移。
 - **V3 授权实施（S2）**：`authorize` + `baseline`/`backup`（默认排敏感文件并扫密钥）+ `plan` + `apply-check`（仅豁免 `adir`、显式 `--exclude` 与授权内 `runtime_excludes` 声明项，不按 `.gitignore` 豁免写入范围，豁免项入 `ignored_paths`；非法 `expires_at` 与过期同拒）；`verify` 须真基线 before/after。`rollback` 默认演练，`--confirm` 仍逐路径核对授权与备份 sha256，无有效授权拒绝破坏性回滚（除非用户明确原话授权全量并加 `--authorize-full-restore --authorized-by`）。
 - **V4 教学与增量（S3）**：教学按需（§8）；`library` 经验复用先脱敏不带私有信息；增量 `incremental` 过期项回 `not_checked` 重取证。
 - **intake（S4）**：外部资料不得自动改规则，必须走 `candidate → 沙盒 → 非作者复核 → merge`（任一不过 `rejected`；终态 `merged → rolled_back`），合并后 `validate` 不过自动恢复备份；`patrol` 只产候选不自动合并。沙盒命令未同意用 `--print-commands`，已同意用 `--approve <确认人>`。
 - **跨环境与改动评审（S5）**：用 `tools/ai_bridge.py`（或 `ai-audit`），档案只写本仓库 `audits/`，目标只读；`verify` 必须真基线 `after = before + 补丁`。MCP stdout 只写协议 JSON、通知不回包，长任务用 `start_change_verify`+`poll_job`；`print-mcp-config` 不擅自改 harness 配置。
+- **自身缺口（S6）**：见 §3.8；关单只认本仓库 diff 沙盒全绿评审（proposal 不可关单、同一 cr_id 不复用）；落盘自由文本与输出全过密钥扫描。
 - **外部线索**：`external-review` 只导入用户自跑 OpenCodeReview JSON，作 `verified=false`/`advisory_only=true`/`gate_effect=none` 候选，代码/测试证实才进 `assessment.findings`，不覆盖 `rule_verdict`/`final`。`hotspots`/`sonar` 亦只是只读线索、不计分不进门禁（sonar 未看全给 gray、退出码恒 0、token 只走环境变量，详见 `docs/竞品吸收-首版.md`）。
 
 ## 14. 历史版本细则（v0.3 / v0.4 / v0.5，已移至 docs）

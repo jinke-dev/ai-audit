@@ -33,7 +33,7 @@ Engineering audit, minimal change, sandboxed verification and controlled self-im
 | **Evidence** | E0 documentation → E1 code/config → E2 repeatable checks → E3 real deliverables → E4 sustained production outcomes; “unknown” is written as unknown |
 | **Loops** | audit → minimal change → verify; on-demand teaching; research → controlled self-improvement; private project → safe open-source |
 | **Runtime** | Python 3.12+; the deterministic core uses only the standard library |
-| **Version** | `v1.18.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
+| **Version** | `v1.19.0` · [CHANGELOG](CHANGELOG.md) · [Release](https://github.com/jinke-dev/ai-audit/releases/latest) |
 | **CI** | Ubuntu / Windows × Python 3.12 / 3.14 full test matrix + read-only open-source self-check |
 
 ## Why not another AI code review?
@@ -154,7 +154,7 @@ flowchart TB
 - **Evidence, not vibes.** E0 docs cap at L1, E1 code/config at L2, E2 repeatable checks and E3 real deliverables at L3, E4 sustained production outcomes at L4. Missing evidence is reported as unknown; low coverage is not passed off as a complete audit.
 - **Independent review and tamper resistance.** Findings require a non-author review to close; B-score levels and evidence are recomputed and bound from `evaluate` output, so manual edits are rejected; independence levels are disclosed.
 - **Deterministic change gates.** `review-change` runs tests on the real baseline in a temporary before/after copy and returns PASS / FAIL / BLOCKED on scope, secrets, test weakening, regressions and architecture impact. `adjudicate` never accepts a caller verdict; missing verification fails closed.
-- **Publicly checkable.** CI runs the full suite on Ubuntu/Windows × Python 3.12/3.14 (main: 381 passed, 1 skipped; 382 collected; same at v1.18.0); 12 real-world open-source change benchmarks, run records and unfinished items live in [`CHANGELOG.md`](CHANGELOG.md), [`bench/real-world/README.md`](bench/real-world/README.md) and [`docs/外部评审与回应.md`](docs/外部评审与回应.md).
+- **Publicly checkable.** CI runs the full suite on Ubuntu/Windows × Python 3.12/3.14 (including e2e and Go sandbox cases; locally verified non-e2e at v1.19.0: **422 passed, 1 skipped** — the real Go sandbox case skipped on a machine without Go, 423 non-e2e collected — plus 2 intake e2e sandbox tests passing on a clean baseline copy); 12 real-world open-source change benchmarks, run records and unfinished items live in [`CHANGELOG.md`](CHANGELOG.md), [`bench/real-world/README.md`](bench/real-world/README.md) and [`docs/外部评审与回应.md`](docs/外部评审与回应.md).
 - **Optional external aids.** `review-change external-review` imports a user-run OpenCodeReview JSON only as advisory candidates; `hotspots` adds read-only review-order clues; `sonar` summarizes user-run SonarQube results as a read-only health light. None changes scoring or gates; boundaries are in [`docs/竞品吸收-首版.md`](docs/竞品吸收-首版.md).
 
 ## Explicit non-goals

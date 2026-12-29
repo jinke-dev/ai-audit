@@ -23,6 +23,7 @@ from .core import (
 )
 from .agentguard import summarize_coding_agent_surface
 from .agent_practice import agent_practice_payload
+from .failopen import failopen_payload
 from .audit_complexity import _complexity_cost_payload  # noqa: F401
 from .audit_graph import build_import_graph  # noqa: F401
 from .func_complexity import scan_function_complexity  # noqa: F401
@@ -276,9 +277,10 @@ def _deepchecks_payload(target: Path, slug: str, home: Path | None = None, adir:
         "documented_commands": commands,
         "complexity_cost": complexity_cost,
         "agent_practice": agent_practice_payload(target),
+        "failopen": failopen_payload(target, code_rels, read_text),
         "structure_health": structure_health,
         "required_deep_checks": required,
-        "note": "以上是确定性线索，必须逐项在评分/证据/报告中给出结论；缺失 deepchecks 或必评项未评会让完整度变为 incomplete；agent_practice 与 structure_health 段为可选线索，不计分、不改门槛",
+        "note": "以上是确定性线索，必须逐项在评分/证据/报告中给出结论；缺失 deepchecks 或必评项未评会让完整度变为 incomplete；agent_practice / failopen 与 structure_health 段为可选线索，不计分、不改门槛",
     }
 
 
@@ -310,6 +312,13 @@ def cmd_deepchecks(args) -> int:
                            "cues": [{"id": c["id"], "status": c["status"], "hit_count": c["hit_count"],
                                       "non_test": c["non_test_hit_count"], "test": c["test_hit_count"],
                                       "maps_to": c["maps_to"], "files": c["files"][:4]} for c in (ap.get("cues") or [])]},
+        "failopen": {
+            "scanned_files": (payload.get("failopen") or {}).get("scanned_files"),
+            "swallow_except_count": (payload.get("failopen") or {}).get("swallow_except_count"),
+            "optional_cue_count": (payload.get("failopen") or {}).get("optional_cue_count"),
+            "swallow_samples": (payload.get("failopen") or {}).get("swallow_samples", [])[:6],
+            "optional_cue_samples": (payload.get("failopen") or {}).get("optional_cue_samples", [])[:6],
+        },
         "structure_health": {
             "mechanical_split_groups": ((payload.get("structure_health") or {}).get("mechanical_split") or {}).get("group_count"),
             "duplicate_code_groups": ((payload.get("structure_health") or {}).get("duplicate_code") or {}).get("group_count"),

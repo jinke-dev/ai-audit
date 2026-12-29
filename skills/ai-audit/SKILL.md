@@ -8,7 +8,7 @@ description: >
   不做：不自动修改被审项目文件、不自动 git commit/push、不把审计结论当成修改代码的授权；
   运行被审项目的测试命令前须已获用户明确同意（用户主动要求跑测试/验证即视为同意），未同意时先展示确切命令。
 metadata:
-  version: "1.18.0"
+  version: "1.19.0"
 ---
 
 # ai-audit（跨环境独立审计与改动评审）
@@ -187,3 +187,17 @@ CI 或只想看确定性结论时，可改用**纯规则裁决**（不接收调�
 - **课堂/术语**：用户点名术语或要求讲透时，严格按 AGENTS §8 的按需教学规则开讲，写课程/术语记录；不在普通审计结尾强行加课。
 - **知识更新**：按 `docs/专项规程.md` S4 的 `intake` 候选→核验→沙盒→独立复核→受控合并流程执行；`patrol` 只产候选，绝不自动合并。联网查证只走本机 `agent-reach`，外发只限公开检索词/公开 URL。
 - **安全开源**：用 `auditkit opensource --help` / `docs/命令参考.md` 的 GitHub 开源发布流程；默认先只读演练，确认后才 `--apply`。必须复检敏感信息/本地路径，公开仍需作者确认。
+
+## 场景四（按需）：发现 ai-audit 自身缺口时
+
+审计/改造过程中如果发现**是 ai-audit 自己**缺能力（例如某类项目无法取证、工具误报/漏报、规则或文档与实现不一致），不要直接改 ai-audit 仓库，也不要在被审项目里写任何东西：
+
+```bash
+# 1) 只读线索（只读 ai-audit 自己的档案，不访问被审项目；线索不是结论）
+"{{PYTHON_BIN}}" "{{BRIDGE_PY}}" selfgap scan --slug "<上面记下的 slug>"
+
+# 2) 反证确认后记录候选（证据必须是 ai-audit 仓库内真实存在的相对路径；必须答五问；gate_impact 只能是 none/tighten）
+"{{PYTHON_BIN}}" "{{BRIDGE_PY}}" selfgap note --entry "<entry.json>" --slug "<slug>" --surface skill
+```
+
+之后交给**非作者独立复核人**做 `selfgap review`（同上下文自审不能 pass），再 `selfgap promote` 生成受控任务单；**是否实施由用户明确决定**，实施后用 `review-change` 评审并 `selfgap resolve --cr-id` 关单。selfgap 永不自动修改代码、规则或门禁，也不得用来放宽既有门禁与证据要求。完整格式见 `docs/命令参考.md` 的「自身缺口闭环（selfgap）」。
