@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from .core import (
     AuditError, _active_flags, _canonical_hash, _instrument_hashes, audit_dir, d, find_secret_matches,
-    home_dir, load_json, now_iso, read_text, round1, sha256_text, slug_ok_or_raise, write_json,
+    home_dir, load_json, now_iso, read_text, resolve_asset, round1, sha256_text, slug_ok_or_raise, write_json,
 )
 from .delivery import update_delivery_index  # noqa: F401
 from .scoring_engine import compute_scores  # noqa: F401
@@ -76,7 +76,7 @@ def cmd_round(args) -> int:
             "confidence": {"A": (s.get("A") or {}).get("confidence"), "B": (s.get("B") or {}).get("confidence")},
             "alerts": len(scores.get("alerts") or []),
         }
-        rubric = load_json(home / "rubric" / "rubric.v1.json")
+        rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
         max_rounds = int(((rubric.get("gates") or {}).get("iteration") or {}).get("max_rounds", 5) or 5)
         if n > max_rounds:
             rec["max_rounds_exceeded"] = {
@@ -139,7 +139,7 @@ def cmd_round(args) -> int:
 
 def cmd_consistency(args) -> int:
     home = home_dir(args)
-    rubric = load_json(home / "rubric" / "rubric.v1.json")
+    rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
     files = [Path(f).resolve() for f in args.files]
     if len(files) < 2:
         raise AuditError("consistency 至少需要 2 个评分文件")
@@ -286,7 +286,7 @@ def cmd_iterate(args) -> int:
     home = home_dir(args)
     slug = slug_ok_or_raise(args.slug)
     adir = audit_dir(home, slug)
-    rubric = load_json(home / "rubric" / "rubric.v1.json")
+    rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
     cfg = ((rubric.get("gates") or {}).get("iteration") or {})
     target = float(args.target) if args.target is not None else float(cfg.get("target_score", 90.0))
     max_rounds = int(args.max_rounds) if args.max_rounds is not None else int(cfg.get("max_rounds", 5))

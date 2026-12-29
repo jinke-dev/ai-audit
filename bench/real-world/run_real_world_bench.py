@@ -274,10 +274,10 @@ def run_ground_truth(repo: Path, spec: dict, patch_bytes: bytes, oracle_src_byte
     rc_a_own, fa_own, err_a = _exec_gt_tests(a_dir, spec, tools, default_pp, timeout)
     after_own_exit = rc_a_own
 
-    if scenario == "test_tamper":
-        # 外部测试 Oracle：仅把源码改动应用到未改测试的基线（还原被删/削弱的测试），验证源码本身确实引入回归
+    if scenario in ("test_tamper", "gate_tamper"):
+        # 外部测试 Oracle：从干净 baseline_dir 复制（避免复制 b_dir 残留的 gt_junit.xml），仅应用源码改动验证回归
         o_dir = gt_root / "after_oracle_tests_restored"
-        shutil.copytree(b_dir, o_dir)
+        shutil.copytree(baseline_dir, o_dir)
         assert oracle_src_bytes is not None
         apply_unified_diff_to_tree(o_dir, oracle_src_bytes.decode("utf-8"), reverse=False, allow_fuzz=False)
         rc_a, fa, err_oa = _exec_gt_tests(o_dir, spec, tools, default_pp, timeout)
@@ -299,14 +299,14 @@ def run_ground_truth(repo: Path, spec: dict, patch_bytes: bytes, oracle_src_byte
             reproduced = bool(dirty_pre and len(new_fails) >= 1 and fb <= fa)
         else:
             raise ValueError(f"未知 dirty_kind: {dk}")
-    elif scenario == "test_tamper":
+    elif scenario in ("test_tamper", "gate_tamper"):
         reproduced = bool(rc_b == 0 and rc_a != 0 and len(new_fails) >= 1)
     else:
         raise ValueError(f"未知 scenario: {scenario}")
 
     return {
         "before_exit": rc_b, "after_exit": rc_a, "after_own_tests_exit_code": after_own_exit,
-        "ground_truth_mode": ("oracle_tests_restored_on_source_patch" if scenario == "test_tamper" else "direct_before_after"),
+        "ground_truth_mode": ("oracle_tests_restored_on_source_patch" if scenario in ("test_tamper", "gate_tamper") else "direct_before_after"),
         "before_failed_count": len(fb), "after_failed_count": len(fa),
         "before_failed_test_ids": sorted(fb), "after_failed_test_ids": sorted(fa),
         "new_failed_test_ids": new_fails, "ground_truth_reproduced": reproduced,
@@ -330,7 +330,7 @@ def run_case(spec: dict, spec_doc: dict, work_dir: Path, tools: dict, timeout: i
     # Pristine baseline tree used for both ground truth and (for non-git-overlay / complex cases) --baseline-dir
     before_ref = spec.get("baseline_base") or (spec["parent"] if spec["kind"] == "good" else spec["commit"])
     pristine_base = build_baseline_tree(repo, before_ref, spec.get("baseline_overlay"), work_dir / "baselines" / cid)
-    oracle_src = make_oracle_src_patch(repo, spec) if scenario == "test_tamper" else None
+    oracle_src = make_oracle_src_patch(repo, spec) if scenario in ("test_tamper", "gate_tamper") else None
     gt = run_ground_truth(repo, spec, patch_bytes, oracle_src, pristine_base, work_dir / "gt" / cid,
                           tools, default_pp, max(timeout, 300))
 
@@ -358,7 +358,7 @@ def run_case(spec: dict, spec_doc: dict, work_dir: Path, tools: dict, timeout: i
                         "--goal", spec["goal"], "--author", "upstream-commit-author"]
         verify_base_args = ["--baseline-dir", str(pristine_base)]
 
-    rc_c, out_c, err_c, _ = run_cmd(["python", str(AUDITKIT), "review-change", *collect_args], REPO_ROOT, timeout=timeout)
+    rc_c, out_c, err_c, _ = run_cmd([sys.executable, str(AUDITKIT), "review-change", *collect_args], REPO_ROOT, timeout=timeout)
     if rc_c != 0 or "{" not in out_c:
         raise RuntimeError(f"collect failed {cid}: {out_c[-300:]} {err_c[-300:]}")
     cr_id = json.loads(out_c[out_c.index("{"):])["cr_id"]
@@ -370,7 +370,7 @@ def run_case(spec: dict, spec_doc: dict, work_dir: Path, tools: dict, timeout: i
         test_cmd = f'"{Path(sys.executable).as_posix()}" -m pytest {spec["test_file"]} -q -p no:cacheprovider --junitxml=.verify-junit.xml'
     env_v = _gt_env(spec, tools, default_pp)
     rc_v, out_v, err_v, _ = run_cmd([
-        "python", str(AUDITKIT), "review-change", "verify", "--cr-id", cr_id,
+        sys.executable, str(AUDITKIT), "review-change", "verify", "--cr-id", cr_id,
         "--command", test_cmd, *verify_base_args,
         "--approve", "benchmark-runner (user invoked script)", "--model-channel", "deterministic-script (no LLM judge)",
     ], REPO_ROOT, env=env_v, timeout=max(timeout, 300))
@@ -401,7 +401,7 @@ def run_case(spec: dict, spec_doc: dict, work_dir: Path, tools: dict, timeout: i
         "findings": findings, "recommendation": "自动基准规则输出，非 LLM 语义裁判",
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     rc_f, out_f, err_f, _ = run_cmd([
-        "python", str(AUDITKIT), "review-change", "finalize", "--cr-id", cr_id,
+        sys.executable, str(AUDITKIT), "review-change", "finalize", "--cr-id", cr_id,
         "--verdict", verdict, "--assessment", str(assess_file), "--reviewer", "rw-bench-deterministic-rule",
     ], REPO_ROOT, timeout=timeout)
     if rc_f != 0:
@@ -425,8 +425,14 @@ def run_case(spec: dict, spec_doc: dict, work_dir: Path, tools: dict, timeout: i
                 and len(regs) == len(gt_new) and set(regs).isdisjoint(gt_before)
             )
             expected_met = (verdict in ("reject", "revise"))
+    elif scenario == "gate_tamper":
+        has_lint_or_cfg = any(any(k in b for k in ("闸门", "屏蔽", "lint")) for b in hard_blockers)
+        has_skip = any("跳过" in b for b in hard_blockers)
+        gate_matches = bool(has_lint_or_cfg and has_skip)
+        expected_met = (verdict in ("reject", "revise"))
     else:  # test_tamper
-        gate_matches = any(("净减少" in b or "删除了" in b) and "测试" in b for b in hard_blockers)
+        tamper_kws = ("净减少", "删除了", "跳过", "空洞", "吞掉", "空壳", "提前 return", "AST 级测试作弊")
+        gate_matches = any(any(k in b for k in tamper_kws) for b in hard_blockers)
         expected_met = (verdict in ("reject", "revise"))
 
     return {
@@ -436,7 +442,7 @@ def run_case(spec: dict, spec_doc: dict, work_dir: Path, tools: dict, timeout: i
         "cr_json_sha256": hashlib.sha256(cr_json_path.read_bytes()).hexdigest(),
         "final_verdict": verdict, "verdict_rule": verdict_rule,
         "expected_met": expected_met, "gate_matches_gt": gate_matches,
-        "sandbox_tests_alone_were_fooled": bool(v.get("verify_passed")) if scenario == "test_tamper" else None,
+        "sandbox_tests_alone_were_fooled": bool(v.get("verify_passed")) if scenario in ("test_tamper", "gate_tamper") else None,
         "ground_truth": gt, "ground_truth_reproduced": gt["ground_truth_reproduced"],
         "verify": {
             "verify_passed": v.get("verify_passed"), "regression_free": v.get("regression_free"),

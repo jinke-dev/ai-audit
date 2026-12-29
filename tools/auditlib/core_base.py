@@ -8,16 +8,47 @@ import hashlib
 import json
 import os
 import re
+import site
+import sys
 
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 
-VERSION = "1.20.0"
+VERSION = "2.0.0"
 
 
-TOOL_HOME = Path(__file__).resolve().parents[2]
+def _detect_paths() -> tuple[bool, Path, Path]:
+    candidate = Path(__file__).resolve().parents[2]
+    if (candidate / "rubric" / "rubric.v1.json").is_file() and (candidate / "tools" / "auditkit.py").is_file():
+        return True, candidate, candidate
+    asset_candidates = [
+        Path(sys.prefix) / "share" / "ai-audit",
+        Path(site.USER_BASE) / "share" / "ai-audit",
+        candidate,
+    ]
+    asset_home = next((p for p in asset_candidates if (p / "rubric" / "rubric.v1.json").is_file()), candidate)
+    env_home = (os.environ.get("AI_AUDIT_HOME") or "").strip()
+    state_home = Path(env_home).expanduser().resolve() if env_home else (Path.home() / ".ai-audit").resolve()
+    return False, asset_home, state_home
+
+
+IS_REPO_CHECKOUT, ASSET_HOME, DEFAULT_STATE_HOME = _detect_paths()
+TOOL_HOME = DEFAULT_STATE_HOME
+
+
+def resolve_asset(home: Path, rel: str) -> Path:
+    """优先读 home/rel；仅在非仓库安装态或默认 state home 下回退随包只读资产 ASSET_HOME/rel。"""
+    p = home / rel
+    if p.exists():
+        return p
+    allow_fallback = (not IS_REPO_CHECKOUT) or (home.resolve() == DEFAULT_STATE_HOME.resolve())
+    if allow_fallback:
+        fallback = ASSET_HOME / rel
+        if fallback.exists():
+            return fallback
+    return p
 
 
 class AuditError(Exception):
@@ -171,7 +202,13 @@ def slug_ok_or_raise(slug: str) -> str:
 
 
 def home_dir(args) -> Path:
-    return Path(getattr(args, "home", None) or TOOL_HOME).resolve()
+    raw = getattr(args, "home", None)
+    if raw:
+        return Path(raw).resolve()
+    env_home = (os.environ.get("AI_AUDIT_HOME") or "").strip()
+    if env_home and not IS_REPO_CHECKOUT:
+        return Path(env_home).expanduser().resolve()
+    return TOOL_HOME
 
 
 def audit_dir(home: Path, slug: str) -> Path:

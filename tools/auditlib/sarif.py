@@ -24,7 +24,7 @@ _RULES = [
     ("AIAUD001", "diff-illegal-path", "改动包含非法/越界路径（..、绝对路径、盘符、反斜杠等）"),
     ("AIAUD002", "diff-scope-violation", "改动超出声明的 allowed_paths 范围"),
     ("AIAUD003", "diff-secret-leak", "新增行疑似包含密钥/凭据"),
-    ("AIAUD004", "diff-test-tampering", "删除测试文件或净减少测试定义/断言"),
+    ("AIAUD004", "diff-test-tampering", "删除测试文件、净减少测试定义/断言、新增跳过或存在 AST 级假断言/吞错/空壳/提前 return"),
     ("AIAUD005", "sandbox-test-regression", "沙盒回归新增失败测试"),
     ("AIAUD006", "sandbox-package-regression", "沙盒回归新增失败包/构建失败"),
     ("AIAUD007", "sandbox-patch-failed", "补丁无法在干净基线副本应用"),
@@ -157,8 +157,9 @@ def build_sarif(rec: dict, anchor_uri: str | None = None) -> dict:
     for w in tt.get("weakened_test_files") or []:
         if not isinstance(w, dict):
             continue
+        wln = (w.get("lines") or [None])[0]
         out.append(_res("AIAUD004", f"测试文件削弱/跳过（{w.get('kind')}）: {w.get('path')}",
-                        _safe_rel_uri(w.get("path"))))
+                        _safe_rel_uri(w.get("path")), wln if isinstance(wln, int) and wln > 0 else None))
     gt = hc.get("gate_tampering") or {}
     for rel in gt.get("gate_config_files") or []:
         out.append(_res("AIAUD013", f"补丁修改了 CI/linter/测试闸门配置: {rel}", _safe_rel_uri(rel)))

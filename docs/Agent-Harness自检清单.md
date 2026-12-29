@@ -47,11 +47,11 @@ python tools/auditkit.py agentchecks --slug my-project --target /path/to/project
 
 - **Skill**：宿主 Agent 按 [`AGENTS.md`](../AGENTS.md) 读规程、取证、写 `evidence.jsonl` / `scoring.json` / `report.md`；本仓库不替宿主做决策。
 - **CI 门禁**：`change-gate` + `review-change` 在临时副本用真基线跑 before/after；`sarif` 可上传 GitHub Code Scanning（示例见 [`SARIF与GitHubAction.md`](SARIF与GitHubAction.md)）。
-- **MCP**：`review_change_adjudicate` / `review_change_finalize` 等确定性工具；`review-change external-review` 只把外部结果当候选线索。
+- **MCP**：`review_change_adjudicate` / `review_change_finalize` / `explain_terms` / `deliverable_check` 等确定性工具。
 - **标准输出**：报告 / SARIF / JSON / JSONL 都可被上层 harness 消费。
 
 ## 边界（不做什么）
 
 - 不运行、不编排、不托管 Agent，也不采集 trace/span；`trajectory_eval`、`span_id` 等只是**静态线索**，真正的轨迹断言要靠宿主 harness 或评测平台自己的运行数据。
 - 这些线索不计分、不改 A/B/C、不改 `complete` 门槛；不能拿「未命中」当「项目没有该实践」的证据。
-- 参考来源与边界记录在 [`知识源与巡检清单.md`](知识源与巡检清单.md)；厂商文章只作检索线索，不当标准。
+- 本清单的厂商文章只作检索线索，不当行业标准；项目历史演进见 [`../CHANGELOG.md`](../CHANGELOG.md)。

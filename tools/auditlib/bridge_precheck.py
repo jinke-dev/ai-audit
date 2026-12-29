@@ -172,7 +172,11 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
 
 def cmd_precheck(args) -> int:
     import json
+    from .human_fmt import format_precheck_human
     home = home_dir(args)
     summary = run_precheck(home, args.target, args.slug)
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if getattr(args, "human", False):
+        print(format_precheck_human(summary))
+    else:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0 if summary["read_only_target_unchanged"] else 1

@@ -19,7 +19,7 @@ from .core import (
     AuditError, CODE_EXTS, CONTENT_OUTPUT_EXTS, IGNORE_FILE_NAMES, MANIFEST_NAMES, OUTPUT_DIR_NAMES,
     TEXT_EXTS, _norm_rel_path, _target_for_slug, audit_dir, count_lines, find_secret_matches, home_dir,
     is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
-    redact_text, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
+    redact_text, resolve_asset, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
 )
 from .agentguard import summarize_coding_agent_surface
 
@@ -105,7 +105,7 @@ def cmd_baseline(args) -> int:
     adir = audit_dir(home, slug)
     target = _target_for_slug(home, slug, args)
     files_info, digest, _ = walk_and_hash(target)
-    rubric = load_json(home / "rubric" / "rubric.v1.json")
+    rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
     baseline = {
         "slug": slug, "target": str(target), "created_at": now_iso(),
         "rubric_version": rubric.get("version"), "digest": digest,

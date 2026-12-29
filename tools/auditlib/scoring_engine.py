@@ -268,5 +268,9 @@ def cmd_score(args) -> int:
         "scores_file": str(adir / "scores.json"),
         "self_review_file": str(adir / "self-review.json"),
     }
-    print(json.dumps(compact, ensure_ascii=False, indent=2))
+    if getattr(args, "human", False):
+        from .human_fmt import format_score_human
+        print(format_score_human(result))
+    else:
+        print(json.dumps(compact, ensure_ascii=False, indent=2))
     return 0

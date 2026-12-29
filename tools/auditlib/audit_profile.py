@@ -21,7 +21,7 @@ from .core import (
     AuditError, CODE_EXTS, CONTENT_OUTPUT_EXTS, IGNORE_FILE_NAMES, MANIFEST_NAMES, OUTPUT_DIR_NAMES,
     TEXT_EXTS, _norm_rel_path, _target_for_slug, audit_dir, count_lines, find_secret_matches, home_dir,
     is_secret_like_name, is_test_path, iter_files, load_json, now_iso, parse_dependencies, read_text,
-    redact_text, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
+    redact_text, resolve_asset, resolve_target, sha256_file, slug_ok_or_raise, walk_and_hash, write_json,
 )
 from .agentguard import summarize_coding_agent_surface
 
@@ -310,8 +310,8 @@ def cmd_checklist(args) -> int:
     slug = slug_ok_or_raise(args.slug)
     adir = audit_dir(home, slug)
     profile = load_json(adir / "profile.json")
-    rubric = load_json(home / "rubric" / "rubric.v1.json")
-    acceptance = load_json(home / "rubric" / "acceptance.v1.json")
+    rubric = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
+    acceptance = load_json(resolve_asset(home, "rubric/acceptance.v1.json"))
     scoring_path = adir / "scoring.json"
     if scoring_path.exists() and not args.force:
         raise AuditError("scoring.json 已存在；如需重建请加 --force（会覆盖已填写内容）")

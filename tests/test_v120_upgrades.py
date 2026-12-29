@@ -441,7 +441,7 @@ class DeliverableCheckDemoAndPackagingTests(unittest.TestCase):
             cwd=str(HOME), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
-        self.assertIn("3/3 AI traps deterministically caught.", proc.stdout)
+        self.assertIn("4/4 AI traps deterministically caught.", proc.stdout)
 
     def test_packaging_hygiene_skill_cleanup_and_tamper_edges(self):
         pyproj = tomllib.loads((HOME / "pyproject.toml").read_text(encoding="utf-8"))

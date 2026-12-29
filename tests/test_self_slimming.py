@@ -345,7 +345,7 @@ class TestMarkerAndSoakHomeContractTests(unittest.TestCase):
         self.assertNotIn("not e2e", addopts)
         self.assertNotIn("-m ", addopts)
 
-        base_cmd = [sys.executable, "-B", "-m", "pytest", "tests/test_intake.py", "--collect-only", "-q", "-o", "addopts=", "-p", "no:cacheprovider"]
+        base_cmd = [sys.executable, "-B", "-m", "pytest", "tests/test_v200_upgrades.py", "--collect-only", "-q", "-o", "addopts=", "-p", "no:cacheprovider"]
         all_run = subprocess.run(base_cmd, cwd=str(HOME), capture_output=True, text=True, encoding="utf-8", errors="replace")
         fast_run = subprocess.run(base_cmd + ["-m", "not e2e"], cwd=str(HOME), capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(all_run.returncode, 0, all_run.stderr)

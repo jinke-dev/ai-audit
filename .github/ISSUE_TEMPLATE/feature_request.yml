@@ -21,7 +21,7 @@ body:
     id: why-not-existing
     attributes:
       label: Why existing commands/checks are not enough
-      description: e.g. precheck, deepchecks, review-change, intake. Optional but helpful.
+      description: e.g. precheck, deepchecks, review-change, learn, deliverable-check. Optional but helpful.
     validations:
       required: false
   - type: textarea

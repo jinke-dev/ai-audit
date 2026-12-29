@@ -23,15 +23,12 @@ from .verification import (
     cmd_apply_check, cmd_authorize, cmd_backup, cmd_plan, cmd_probe, cmd_rollback, cmd_verify,
 )
 from .teaching import cmd_glossary, cmd_library, cmd_teaching
-from .benchmark import cmd_bench
+from .learn import add_learn_parser
 from .review import cmd_review
 from .opensource import cmd_opensource
-from .intake_parser import add_intake_parser
 from .bridge_parser import add_bridge_parsers
 from .sarif import cmd_sarif
 from .injection import cmd_injection_scan
-from .hotspots import cmd_hotspots
-from .sonar import cmd_sonar
 from .owner_criteria import add_owner_acceptance_args
 
 def build_parser() -> argparse.ArgumentParser:
@@ -108,6 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("score", help="计算 A/B/C/S 并写 scores.json")
     p.add_argument("--slug", required=True)
+    p.add_argument("--human", action="store_true", help="输出中文人话摘要而非 JSON")
     p.set_defaults(func=cmd_score)
 
     p = sub.add_parser("validate", help="校验报告与评分")
@@ -315,20 +313,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--slug", required=True)
     p.set_defaults(func=cmd_report_views)
 
-    # ---- I-1 审计质量基准 ----
-    p = sub.add_parser("bench", help="审计质量基准：列出/生成 12 个验收场景夹具并评估断言")
-    bg = p.add_mutually_exclusive_group(required=True)
-    bg.add_argument("--list", action="store_true")
-    bg.add_argument("--build", metavar="DIR")
-    bg.add_argument("--run", metavar="DIR")
-    bg.add_argument("--calibration-template", metavar="FILE", help="生成 26 条判断断言的复核校准表模板")
-    p.add_argument("--state-home")
-    p.add_argument("--only")
-    p.add_argument("--report")
-    p.add_argument("--calibration", metavar="FILE", help="复核校准结果文件（仅与 --run 连用）")
-    p.add_argument("--require-calibrated", action="store_true", help="要求全部判断断言均有真实产物并经独立复核校准，否则退出码 1")
-    p.set_defaults(func=cmd_bench)
-
     # ---- 开源发布：只读演练 → 干净 staging →（可选）新 git 仓库 ----
     p = sub.add_parser("opensource", help="生成 GitHub 可推送的开源副本：排除缓存/敏感文件、扫描密钥、可脱敏、可初始化新 git 仓库")
     p.add_argument("--target", default=".", help="要清洗的本地项目目录（只读，不会被修改；默认当前目录）")
@@ -357,26 +341,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="忽略目标根目录的 .opensource.json 预设；只用命令行参数")
     p.set_defaults(func=cmd_opensource)
 
-    p = sub.add_parser("hotspots", help="可选透镜：按公开热点方法列出常改的大文件（不计分、不改门禁）")
-    p.add_argument("--slug", required=True)
-    p.add_argument("--target")
-    p.add_argument("--days", type=int, default=180)
-    p.add_argument("--limit", type=int, default=15)
-    p.set_defaults(func=cmd_hotspots)
-
-    p = sub.add_parser("sonar", help="可选体检灯：汇总 SonarQube 扫描结果为红/黄/绿/灰提醒（不计分、不改门禁、不阻断）")
-    p.add_argument("--slug", required=True)
-    p.add_argument("--input", help="本地保存的 SonarQube api/issues/search JSON（与 --url 二选一）")
-    p.add_argument("--url", help="显式给 SonarQube 基础地址，只读查询 api/issues/search（与 --input 二选一）")
-    p.add_argument("--project-key", help="--url 模式必填；--input 模式可选（用于还原 component 相对路径前缀）")
-    p.add_argument("--token-env", default="SONAR_TOKEN", help="--url 模式读取 token 的环境变量名（默认 SONAR_TOKEN）")
-    p.add_argument("--target", help="可选目标目录：标注问题文件当前是否仍存在")
-    p.add_argument("--limit", type=int, default=15)
-    p.add_argument("--max-issues", type=int, default=2000)
-    p.add_argument("--timeout", type=int, default=15)
-    p.set_defaults(func=cmd_sonar)
-
-    add_intake_parser(sub)
+    add_learn_parser(sub)
     add_bridge_parsers(sub)
 
     return parser

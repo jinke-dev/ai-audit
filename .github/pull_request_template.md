@@ -12,7 +12,7 @@
 - [ ] `python tools/auditkit.py opensource` 无 blocking 发现
 - [ ] 新增/变更行为有回归测试；未削弱既有测试
 - [ ] 未提交密钥、私有路径或真实用户数据
-- [ ] 涉及 `rubric/`、术语或经验规则的变更已走 `intake` 受控流程（候选 → 沙盒 → 非作者复核 → 合并）
+- [ ] 涉及 `rubric/`、`learning/glossary.jsonl` 或门禁规则的变更已附证据并通过测试与独立复核
 
 ## 未验证 / 风险
 

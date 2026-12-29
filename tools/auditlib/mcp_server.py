@@ -22,6 +22,7 @@ from .change_review_core import (
 from .change_finalize import finalize_change_review
 from .change_adjudicate import adjudicate_change_review
 from .deliverable_check import run_deliverable_check
+from .learn import build_quiz, get_learning_path, lookup_term, translate_jargon
 from .mcp_jobs import read_job, start_verify_job
 
 SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18"}
@@ -167,6 +168,26 @@ TOOLS = [
         },
         "annotations": {"title": "确定性交付物一键验货", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
     },
+    {
+        "name": "explain_terms",
+        "description": "零基础 AI 工程化大白话教学（0 Token，只读）：查学习路线（path）、精讲术语（term，含中文谐音/生活类比/反忽悠反问/一手出处）、翻译一段 AI 原话里的黑话（translate）或抽随堂测验（quiz）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["path", "term", "translate", "quiz"]},
+                "query": {"type": "string", "description": "action=term 时必填（如 Git / 幻觉 / T020）"},
+                "text": {"type": "string", "description": "action=translate 时必填（粘贴 AI 回复或报错）"},
+                "stage": {"type": "integer", "minimum": 1, "maximum": 6},
+                "level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]},
+                "count": {"type": "integer", "minimum": 1, "maximum": 20},
+                "seed": {"type": "integer"},
+                "show_answers": {"type": "boolean"},
+            },
+            "required": ["action"],
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "零基础 AI 工程化大白话讲解与黑话翻译", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
 ]
 
 
@@ -244,6 +265,30 @@ def call_tool(name: str, arguments: dict, home: Path) -> dict:
         ov = {k: args[k] for k in ("require_text", "forbid_text", "require_json_keys", "require_csv_columns", "check_local_links") if k in args}
         return run_deliverable_check(files=args.get("files"), dir_arg=args.get("dir"), spec_path=args.get("spec"),
                                      overrides=ov, home=home, slug=args.get("slug"))
+    if name == "explain_terms":
+        act = str(args.get("action") or "").strip().lower()
+        if act == "path":
+            return get_learning_path(home, stage=args.get("stage"), level=args.get("level"))
+        if act == "term":
+            q = args.get("query")
+            if not isinstance(q, str) or not q.strip():
+                raise AuditError("explain_terms(action=term) 需要非空字符串 query")
+            return lookup_term(home, q)
+        if act == "translate":
+            txt = args.get("text")
+            if not isinstance(txt, str) or not txt.strip():
+                raise AuditError("explain_terms(action=translate) 需要非空字符串 text")
+            return translate_jargon(home, txt)
+        if act == "quiz":
+            raw_cnt = 5 if args.get("count") is None else args.get("count")
+            raw_seed = 42 if args.get("seed") is None else args.get("seed")
+            if isinstance(raw_cnt, bool) or not isinstance(raw_cnt, int) or not (1 <= raw_cnt <= 20):
+                raise AuditError("explain_terms(action=quiz) 的 count 必须是 1-20 整数")
+            if isinstance(raw_seed, bool) or not isinstance(raw_seed, int):
+                raise AuditError("explain_terms(action=quiz) 的 seed 必须是整数")
+            return build_quiz(home, stage=args.get("stage"), count=raw_cnt, seed=raw_seed,
+                              show_answers=bool(args.get("show_answers")))
+        raise AuditError(f"未知 explain_terms action: {act}")
     raise AuditError(f"未知 MCP 工具: {name}")
 
 

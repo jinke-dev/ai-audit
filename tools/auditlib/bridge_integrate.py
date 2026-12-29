@@ -10,7 +10,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from .core import AuditError, home_dir, now_iso, write_json
+from .core import ASSET_HOME, AuditError, IS_REPO_CHECKOUT, home_dir, now_iso, write_json
 from .bridge_common import AI_AUDIT_HOME, pick_python_interpreter
 
 SHIM_MARKER = "ai-audit-bridge shim"
@@ -28,8 +28,8 @@ KNOWN_HARNESS_SKILL_DIRS = {
 
 def _render_template_text(tpl: str, skills_dir: Path | None = None, python_bin: str | None = None) -> str:
     py = (python_bin or pick_python_interpreter()).replace("\\", "/")
-    bridge_py = (AI_AUDIT_HOME / "tools" / "ai_bridge.py").as_posix()
-    auditkit_py = (AI_AUDIT_HOME / "tools" / "auditkit.py").as_posix()
+    bridge_py = f'"{(ASSET_HOME / "tools" / "ai_bridge.py").as_posix()}"' if IS_REPO_CHECKOUT else "-m ai_bridge"
+    auditkit_py = f'"{(ASSET_HOME / "tools" / "auditkit.py").as_posix()}"' if IS_REPO_CHECKOUT else "-m auditkit"
     return (tpl.replace("{{AI_AUDIT_HOME}}", AI_AUDIT_HOME.as_posix())
                .replace("{{PYTHON_BIN}}", py)
                .replace("{{BRIDGE_PY}}", bridge_py)
@@ -38,14 +38,14 @@ def _render_template_text(tpl: str, skills_dir: Path | None = None, python_bin: 
 
 
 def render_skill_text(skills_dir: Path | None = None, python_bin: str | None = None) -> str:
-    tpl_path = AI_AUDIT_HOME / "skills" / "ai-audit" / "SKILL.md"
+    tpl_path = ASSET_HOME / "skills" / "ai-audit" / "SKILL.md"
     if not tpl_path.is_file():
-        raise AuditError(f"仓库内缺少 Skill 模板: {tpl_path}")
+        raise AuditError(f"缺少 Skill 模板: {tpl_path}")
     return _render_template_text(tpl_path.read_text(encoding="utf-8"), skills_dir, python_bin)
 
 
 def _reference_files() -> list[Path]:
-    ref_dir = AI_AUDIT_HOME / "skills" / "ai-audit" / "references"
+    ref_dir = ASSET_HOME / "skills" / "ai-audit" / "references"
     return sorted(p for p in ref_dir.glob("*.md") if p.is_file()) if ref_dir.is_dir() else []
 
 
@@ -103,11 +103,15 @@ def install_all(skills_dir: Path | None = None, shim_dir: Path | None = None, py
         ref_results.append(_write_with_backup(dst_ref, rendered, marker=REF_MARKER))
 
     py_posix = py.replace("\\", "/")
-    bridge_posix = (AI_AUDIT_HOME / "tools" / "ai_bridge.py").as_posix()
-    sh_content = f"#!/usr/bin/env bash\n# {SHIM_MARKER}\nexec \"{py_posix}\" \"{bridge_posix}\" \"$@\"\n"
+    if IS_REPO_CHECKOUT:
+        bridge_posix = (ASSET_HOME / "tools" / "ai_bridge.py").as_posix()
+        sh_content = f"#!/usr/bin/env bash\n# {SHIM_MARKER}\nexec \"{py_posix}\" \"{bridge_posix}\" \"$@\"\n"
+        cmd_content = f"@echo off\nREM {SHIM_MARKER}\n\"{py}\" \"{ASSET_HOME / 'tools' / 'ai_bridge.py'}\" %*\n"
+    else:
+        sh_content = f"#!/usr/bin/env bash\n# {SHIM_MARKER}\nexec \"{py_posix}\" -m ai_bridge \"$@\"\n"
+        cmd_content = f"@echo off\nREM {SHIM_MARKER}\n\"{py}\" -m ai_bridge %*\n"
     sh_path, cmd_path = _shim_paths(shim_dir)
     sh_res = _write_with_backup(sh_path, sh_content, marker=SHIM_MARKER, newline="\n", executable=True)
-    cmd_content = f"@echo off\nREM {SHIM_MARKER}\n\"{py}\" \"{AI_AUDIT_HOME / 'tools' / 'ai_bridge.py'}\" %*\n"
     cmd_res = _write_with_backup(cmd_path, cmd_content, marker=SHIM_MARKER, newline="\r\n", executable=False)
 
     on_path = any(os.path.normcase(str(Path(p).resolve())) == os.path.normcase(str(shim_dir))
@@ -188,8 +192,11 @@ def status_all(skills_dir: Path | None = None, shim_dir: Path | None = None) -> 
 
 def mcp_config_snippet(client: str = "generic", python_bin: str | None = None) -> dict:
     py = pick_python_interpreter(python_bin)
-    server_py = (AI_AUDIT_HOME / "tools" / "mcp_server.py").as_posix()
-    entry = {"command": py, "args": [server_py, "--home", AI_AUDIT_HOME.as_posix()]}
+    if IS_REPO_CHECKOUT:
+        server_py = (ASSET_HOME / "tools" / "mcp_server.py").as_posix()
+        entry = {"command": py, "args": [server_py, "--home", AI_AUDIT_HOME.as_posix()]}
+    else:
+        entry = {"command": py, "args": ["-m", "mcp_server", "--home", AI_AUDIT_HOME.as_posix()]}
     client = (client or "generic").lower()
     if client == "codex":
         args_toml = ", ".join(json.dumps(a) for a in entry["args"])

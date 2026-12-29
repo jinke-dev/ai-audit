@@ -12,7 +12,7 @@ import re
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
-from .core_base import AuditError, audit_dir, iter_files, load_json, read_text, resolve_target, sha256_file, sha256_text  # noqa: F401
+from .core_base import AuditError, audit_dir, iter_files, load_json, read_text, resolve_asset, resolve_target, sha256_file, sha256_text  # noqa: F401
 
 
 
@@ -233,7 +233,7 @@ def parse_dependencies(target: Path, files_info: dict):
 
 def _instrument_hashes(home: Path, adir: Path, rubric: dict | None = None) -> dict:
     if rubric is None:
-        rp = home / "rubric" / "rubric.v1.json"
+        rp = resolve_asset(home, "rubric/rubric.v1.json")
         rubric = load_json(rp) if rp.exists() else {}
     out = {"rubric_version": rubric.get("version"), "rubric_hash": _canonical_hash(rubric)}
     ap = adir / "acceptance.json"
@@ -295,7 +295,7 @@ def _archive_rubric(home: Path, adir: Path, scoring: dict, scores_file: dict | N
     同一版本号永远用当前 rubric（被篡改则由哈希比对报错）；只有跨版本归档（如 rubric 1.1 归档在 1.2 下）
     才查历史快照，且快照 canonical hash 必须与 scores.json 记录的 instrument.rubric_hash 完全一致。
     """
-    cur = load_json(home / "rubric" / "rubric.v1.json")
+    cur = load_json(resolve_asset(home, "rubric/rubric.v1.json"))
     cur_ver = cur.get("version")
     want_ver = scoring.get("rubric_version")
     want_hash = ((scores_file or {}).get("instrument") or {}).get("rubric_hash")
@@ -303,7 +303,7 @@ def _archive_rubric(home: Path, adir: Path, scoring: dict, scores_file: dict | N
     if want_ver == cur_ver:
         return cur, info_cur, None
 
-    candidates = [adir / "rubric.snapshot.json", home / "rubric" / "history" / f"rubric-{want_ver}.json"]
+    candidates = [adir / "rubric.snapshot.json", resolve_asset(home, f"rubric/history/rubric-{want_ver}.json")]
     seen_err: list[str] = []
     for p in candidates:
         if not p.is_file():

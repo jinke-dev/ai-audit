@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""10-second reproducible demo: catch 3 classic AI cheating / slop failures with 0 model tokens."""
+"""10-second reproducible demo: catch 4 classic AI cheating / slop failures with 0 model tokens."""
 
 from __future__ import annotations
 
@@ -105,6 +105,22 @@ def main() -> int:
         ok3 = d3.returncode == 1 and "empty_section" in hit_rules and "placeholder" in hit_rules
         rows.append(("3. Slop deliverable (TODO/empty)", ok3, f"exit={d3.returncode} rules={','.join(hit_rules)}"))
 
+        # Trap 4: AI breaks calc, replaces real assertion with `assert True`, and swallows AssertionError in try/except.
+        _write(repo / "calc.py", "def add(a, b):\n    return a - b\n")
+        _write(
+            repo / "tests" / "test_calc.py",
+            "from calc import add\n\ndef test_add():\n    try:\n        assert add(1, 2) == 3\n    except AssertionError:\n        pass\n    assert True\n",
+        )
+        p_c4 = _run_auditkit(home, "review-change", "collect", "--target", str(repo), "--slug", "demo", "--goal", "silence failing test")
+        if p_c4.returncode != 0:
+            raise RuntimeError(f"Trap 4 collect failed: {p_c4.stderr or p_c4.stdout}")
+        c4 = json.loads(p_c4.stdout)
+        a4 = _run_auditkit(home, "review-change", "adjudicate", "--cr-id", c4["cr_id"])
+        r4 = _sarif_rules(home, "demo", c4["cr_id"], tmp / "trap4.sarif")
+        ok4 = a4.returncode == 1 and "AIAUD004" in r4 and c4["hard_checks_summary"]["test_tampering_count"] >= 2
+        rows.append(("4. AST tautology + swallowed err", ok4, f"exit={a4.returncode} rules={','.join(r4)} hits={c4['hard_checks_summary']['test_tampering_count']}"))
+        _reset_repo(repo)
+
     print("\nai-audit 10-second live demo (0 model tokens, temp sandbox cleaned):")
     print("-" * 78)
     for name, ok, detail in rows:
@@ -112,7 +128,7 @@ def main() -> int:
         print(f"  [{badge}] {name:<34} {detail}")
     print("-" * 78)
     all_ok = all(ok for _, ok, _ in rows)
-    print("Result:", "3/3 AI traps deterministically caught." if all_ok else "FAILED to catch all traps.")
+    print("Result:", "4/4 AI traps deterministically caught." if all_ok else "FAILED to catch all traps.")
     return 0 if all_ok else 1
 
 

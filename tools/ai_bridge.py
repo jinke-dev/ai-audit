@@ -13,15 +13,17 @@ import sys
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
-AI_AUDIT_ROOT = TOOLS_DIR.parent.resolve()
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from auditlib.cli import main as cli_main  # noqa: E402
+from auditlib.core_base import DEFAULT_STATE_HOME  # noqa: E402
+
+AI_AUDIT_ROOT = DEFAULT_STATE_HOME.resolve()
 
 
 def build_argv(argv: list[str]) -> list[str]:
-    """强制注入 --home AI_AUDIT_ROOT（若调用方未显式传 --home），保证状态目录归属 ai-audit。"""
+    """强制注入 --home DEFAULT_STATE_HOME（若调用方未显式传 --home），保证状态目录归属 ai-audit 而非目标项目。"""
     if "--home" in argv:
         return list(argv)
     return ["--home", str(AI_AUDIT_ROOT), *argv]
