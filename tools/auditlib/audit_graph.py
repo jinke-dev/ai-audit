@@ -276,7 +276,7 @@ def cmd_checks(args) -> int:
                     if len(secret_findings) >= 300:
                         break
     candidates = _overengineering_candidates(target, file_meta, texts)
-    test_secret_count = sum(1 for h in secret_findings if is_test_path(str(h.get("locator") or "").split(":", 1)[0]))
+    test_secret_count = sum(1 for h in secret_findings if is_test_path(str(h.get("locator") or "").rsplit(":", 1)[0]))
     prod_secret_count = len(secret_findings) - test_secret_count
     by_kind = {}
     for c in candidates:
