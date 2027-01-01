@@ -262,13 +262,16 @@ def cmd_validate(args) -> int:
         cc = (dc_doc.get("complexity_cost") or {}) if isinstance(dc_doc, dict) else {}
         cue_kinds = {str(c.get("kind")) for c in (cc.get("cues") or []) if isinstance(c, dict)}
         if cue_kinds:
+            from .scoring_prop import _validate_cue_decisions
             prop_doc = scoring.get("proportionality") or {}
+            rev_doc = prop_doc.get("review") if isinstance(prop_doc.get("review"), dict) else {}
+            valid_cue_decisions, _ = _validate_cue_decisions(rev_doc.get("cue_decisions"))
             cats = {str(r.get("category")) for key in ("oe", "ug") for r in (prop_doc.get(key) or [])
                     if isinstance(r, dict) and r.get("category")}
-            unaddressed = sorted(cue_kinds - cats)
+            unaddressed = sorted(cue_kinds - (cats | set(valid_cue_decisions.keys())))
             if unaddressed:
                 warnings.append("deepchecks.complexity_cost 提示复杂度成本候选线索（" + ", ".join(unaddressed) +
-                                "），但 proportionality 未给出对应 category 的 OE/UG 判断；请在 C 分审查/报告第 5 节说明维持、简化或扣分理由")
+                                "），但 proportionality 未给出对应 category 的 OE/UG 判断或有效的 review.cue_decisions；请在 C 分审查/报告第 5 节说明维持、简化或扣分理由")
 
     # 3) 报告结构与数值
     report = read_text(adir / "report.md")

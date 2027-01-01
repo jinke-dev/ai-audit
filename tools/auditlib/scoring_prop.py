@@ -16,6 +16,37 @@ from .core import (
 )
 from .scoring_base import LEVEL_LABELS, OE_CATEGORIES, _deduction_evidence_problem, _five_questions_valid, _refutation_valid, _review_evidence_problems  # noqa: F401
 
+CUE_DECISION_KINDS = ("module_count", "gate_count", "verify_wall_sec", "instruction_chars")
+CUE_DECISIONS = ("keep", "simplify", "deduct", "defer")
+
+
+def _validate_cue_decisions(raw) -> tuple[dict, list[str]]:
+    """严格校验 proportionality.review.cue_decisions，返回 (合法映射, 错误列表)。"""
+    if raw is None:
+        return {}, []
+    if not isinstance(raw, dict):
+        return {}, ["proportionality.review.cue_decisions 必须是对象"]
+    valid: dict[str, dict[str, str]] = {}
+    problems: list[str] = []
+    for k, v in raw.items():
+        if k not in CUE_DECISION_KINDS:
+            problems.append(f"proportionality.review.cue_decisions 包含非法线索键 {k!r}（仅允许 {', '.join(CUE_DECISION_KINDS)}）")
+            continue
+        if not isinstance(v, dict):
+            problems.append(f"proportionality.review.cue_decisions.{k} 必须是对象")
+            continue
+        dec = v.get("decision")
+        if not isinstance(dec, str) or dec not in CUE_DECISIONS:
+            problems.append(f"proportionality.review.cue_decisions.{k}.decision 必须是 {', '.join(CUE_DECISIONS)} 之一")
+            continue
+        reason = v.get("reason")
+        if not isinstance(reason, str) or len(reason.strip()) < 4:
+            problems.append(f"proportionality.review.cue_decisions.{k}.reason 必须是去除空白后至少 4 个字符的非空字符串")
+            continue
+        valid[k] = {"decision": dec, "reason": reason.strip()}
+    return valid, problems
+
+
 def score_proportionality(scoring, rubric, ev_map):
     """计算工程适配度 C：适配性审查完整性、OE/UG 扣分与上限。"""
     # C（工程适配度）：必须先有完整的适配性审查记录，否则为“未评估”，不得默认满分
@@ -109,6 +140,9 @@ def score_proportionality(scoring, rubric, ev_map):
         applied_totals[key] = capped
         prop_details[key] = {"raw_total": float(total), "applied": float(capped), "cap": float(cap),
                              "cap_applied": total > cap, "category_counts": cat_counts, "items": details}
+    cue_decisions, cue_problems = _validate_cue_decisions(review.get("cue_decisions"))
+    if cue_problems:
+        raise AuditError("; ".join(cue_problems))
     review_ev_verified = (not review_evidence_problems) if (ev_map is not None and review_evidence) else None
     prop_details["review"] = {
         "complete": not missing_review,
@@ -120,6 +154,7 @@ def score_proportionality(scoring, rubric, ev_map):
         "evidence_verified": review_ev_verified,
         "evidence_problems": review_evidence_problems,
         "scope": review.get("scope", ""),
+        "cue_decisions": cue_decisions,
     }
     if missing_review:
         C_val = None

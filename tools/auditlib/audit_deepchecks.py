@@ -194,6 +194,10 @@ def _deepchecks_payload(target: Path, slug: str, home: Path | None = None, adir:
         "index_found": bool(current_index), "current_index": current_index, "manifests_found": len(manifest_files),
         "indexed_path_count": len(indexed_paths), "primary_deliverables": sorted(set(primary_deliverables))[:60],
         "unindexed_output_count": len(unindexed), "unindexed_outputs": unindexed[:40],
+        "note": (
+            "若 index_found=false，请先结合 git log 核实仓库定位：单人/本地工具或已主动精简移除 manifest 流程的仓库，"
+            "不应被强压补回已废弃的交付清单流程。"
+        ),
     }
 
     # ---- D. 兄弟交付物分组（同目录多种格式并存的报告） ----
@@ -302,7 +306,8 @@ def cmd_deepchecks(args) -> int:
         "top_fanin": m["top_fanin"][:6],
         "subprojects": payload["subprojects"][:10],
         "delivery_index": {"index_found": di["index_found"], "current_index": di["current_index"],
-                           "unindexed_output_count": di["unindexed_output_count"], "unindexed_outputs": di["unindexed_outputs"][:8]},
+                           "unindexed_output_count": di["unindexed_output_count"], "unindexed_outputs": di["unindexed_outputs"][:8],
+                           "note": di.get("note")},
         "sibling_group_count": len(payload["sibling_deliverable_groups"]),
         "documented_command_count": len(payload["documented_commands"]),
         "documented_commands": payload["documented_commands"][:10],

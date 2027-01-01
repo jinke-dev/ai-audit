@@ -331,6 +331,46 @@ class BEvaluationBindingTests(unittest.TestCase):
         proc = run_cli(self.home, "score", "--slug", "app", expect=2)
         self.assertIn("reason", proc.stderr)
 
+    def test_evaluate_sample_path_backslash_suffix_and_ambiguity(self):
+        import sys
+        tools_dir = str(HOME / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from auditlib.core import AuditError, sha256_file
+        from auditlib.evaluation import _aggregate_evaluation
+
+        f1 = self.tmp / "repo" / "out" / "dir1" / "unique_a.md"
+        f2 = self.tmp / "repo" / "out" / "dir2" / "shared.md"
+        f3 = self.tmp / "repo" / "out" / "dir3" / "shared.md"
+        write(f1, "alpha\n")
+        write(f2, "beta\n")
+        write(f3, "gamma\n")
+        evalset = {"samples": [
+            {"rel": "dir1/unique_a.md", "path": str(f1), "sha256": sha256_file(f1), "boundaries": []},
+            {"rel": "dir2/shared.md", "path": str(f2), "sha256": sha256_file(f2), "boundaries": []},
+            {"rel": "dir3/shared.md", "path": str(f3), "sha256": sha256_file(f3), "boundaries": []},
+        ]}
+        acc = {"criteria": [{"id": "c1", "weight": 100.0}], "boundary_requirements": []}
+        # Backslash + leading ./ + unique repo-relative suffix all resolve cleanly
+        doc = {"results": [
+            {"sample": ".\\out\\dir1\\unique_a.md", "criterion": "c1", "verdict": "pass", "evidence": ["E-001"]},
+            {"sample": "dir2\\shared.md", "criterion": "c1", "verdict": "pass", "evidence": ["E-001"]},
+            {"sample": "./out/dir3/shared.md", "criterion": "c1", "verdict": "pass", "evidence": ["E-001"]},
+        ]}
+        agg = _aggregate_evaluation(acc, evalset, doc)
+        self.assertEqual(agg["criteria"]["c1"]["counts"]["pass"], 3)
+        self.assertEqual(agg["criteria"]["c1"]["suggested_level"], 3)
+
+        # Ambiguous suffix matching 2 samples must raise AuditError
+        amb = {"results": [{"sample": "shared.md", "criterion": "c1", "verdict": "pass", "evidence": ["E-001"]}]}
+        with self.assertRaisesRegex(AuditError, "歧义"):
+            _aggregate_evaluation(acc, evalset, amb)
+
+        # Non-matching suffix still raises AuditError
+        miss = {"results": [{"sample": "nope/missing.md", "criterion": "c1", "verdict": "pass", "evidence": ["E-001"]}]}
+        with self.assertRaisesRegex(AuditError, "不在样本集中"):
+            _aggregate_evaluation(acc, evalset, miss)
+
 
 if __name__ == "__main__":
     unittest.main()
