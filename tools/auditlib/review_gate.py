@@ -57,6 +57,7 @@ def validate_review_gate(adir: Path, findings_doc, evidence_ids: set | None, err
         errors.append("存在复核记录（reviews.jsonl）但缺少 findings.json")
 
     legacy_noted = False
+    legacy_migrated_noted = False
     for f in flist:
         fid = str(f.get("id") or "")
         status = f.get("status")
@@ -64,7 +65,19 @@ def validate_review_gate(adir: Path, findings_doc, evidence_ids: set | None, err
             continue
         cr = f.get("closed_by_review")
         if not _nonempty_str(cr):
-            if gate_on or str(f.get("priority") or "").upper() == "P0":
+            if str(f.get("priority") or "").upper() == "P0":
+                errors.append(
+                    f"finding {fid} 状态为 {status} 但缺少独立复核关单记录（closed_by_review）："
+                    "必须由非作者的独立复核人在 auditkit review 中以 pass + verified_findings 关单，禁止自查自关"
+                )
+            elif f.get("legacy_pre_gate_closure") is True:
+                if not legacy_migrated_noted:
+                    warnings.append(
+                        "findings.json 含启用 review_gate 前的历史关单记录（legacy_pre_gate_closure）："
+                        "保留未经独立复核的历史 fixed/closed 状态，修改内容或新增关单须走 auditkit review（P0 任何情况均不得免复核关单）"
+                    )
+                    legacy_migrated_noted = True
+            elif gate_on:
                 errors.append(
                     f"finding {fid} 状态为 {status} 但缺少独立复核关单记录（closed_by_review）："
                     "必须由非作者的独立复核人在 auditkit review 中以 pass + verified_findings 关单，禁止自查自关"

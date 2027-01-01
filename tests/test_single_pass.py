@@ -123,6 +123,9 @@ class SinglePassTests(unittest.TestCase):
         self.assertTrue(any("npm run verify" in c["command"] for c in dc["documented_commands"]))
         self.assertIn("module_cohesion", out["required_deep_checks"])
         self.assertEqual(len(dc["required_deep_checks"]), 10)
+        self.assertIn("git log", dc["delivery_index"]["note"])
+        self.assertIn("index_found=false", dc["delivery_index"]["note"])
+        self.assertIn("git log", out["delivery_index"]["note"])
 
     def test_missing_deepchecks_makes_audit_incomplete(self):
         adir, _ = self._prepare()

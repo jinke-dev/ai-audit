@@ -259,6 +259,38 @@ class ComplexityCategoryScoringTests(unittest.TestCase):
         self.assertTrue(res["valid"], res["errors"])
         self.assertTrue(any("复杂度成本" in w and "module_count" in w for w in res["warnings"]), res["warnings"])
 
+    def test_cue_decisions_keep_clears_warning_and_rejects_invalid_entries(self):
+        adir = self._prepare(category=None)
+        sc_path = adir / "scoring.json"
+        sc = json.loads(sc_path.read_text(encoding="utf-8"))
+        sc["proportionality"]["review"]["cue_decisions"] = {
+            "module_count": {"decision": "keep", "reason": "职责清晰，拆分收益低于维护成本"}
+        }
+        sc_path.write_text(json.dumps(sc, ensure_ascii=False, indent=2), encoding="utf-8")
+        scores = run_json(self.home, "score", "--slug", "proj")
+        prop = json.loads((adir / "scores.json").read_text(encoding="utf-8"))["proportionality"]
+        self.assertEqual(prop["review"]["cue_decisions"]["module_count"]["decision"], "keep")
+        self._write_report(adir, scores)
+        res = run_json(self.home, "validate", "--slug", "proj")
+        self.assertTrue(res["valid"], res["errors"])
+        self.assertFalse(any("复杂度成本" in w for w in res["warnings"]), res["warnings"])
+
+        invalid_cases = [
+            ({"bogus_cue": {"decision": "keep", "reason": "合理理由长度足够"}}, "非法线索键"),
+            ({"module_count": "keep"}, "必须是对象"),
+            ({"module_count": {"decision": "ignore", "reason": "合理理由长度足够"}}, "decision"),
+            ({"module_count": {"decision": "keep", "reason": "短"}}, "4 个字符"),
+            ({"module_count": {"decision": "keep", "reason": "   "}}, "4 个字符"),
+        ]
+        for bad_cd, expected in invalid_cases:
+            sc["proportionality"]["review"]["cue_decisions"] = bad_cd
+            sc_path.write_text(json.dumps(sc, ensure_ascii=False, indent=2), encoding="utf-8")
+            proc = run_cli(self.home, "score", "--slug", "proj", expect=2)
+            self.assertIn(expected, proc.stderr)
+            res_bad = run_json(self.home, "validate", "--slug", "proj", expect=1)
+            self.assertFalse(res_bad["valid"])
+            self.assertTrue(any(expected in e for e in res_bad["errors"]), res_bad["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()

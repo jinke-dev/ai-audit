@@ -37,22 +37,15 @@ def _select_samples_payload(base: Path, count: int, seed: int, exts) -> dict:
     if not items:
         return {"dir": str(base), "total": 0, "count": 0, "seed": seed, "samples": []}
     items_sorted = sorted(items, key=lambda x: (x["mtime"], x["rel"]))
-    selected = []
-    if len(items_sorted) <= count:
-        for it in reversed(items_sorted): selected.append({**it, "role": "all"})
-    elif count == 1:
-        selected.append({**items_sorted[-1], "role": "latest"})
-    else:
-        latest, earliest = items_sorted[-1], items_sorted[0]
-        chosen_keys = {latest["rel"], earliest["rel"]}
-        selected.extend([{**latest, "role": "latest"}, {**earliest, "role": "earliest"}])
-        remaining = [it for it in items_sorted if it["rel"] not in chosen_keys]
-        for it in random.Random(seed).sample(remaining, min(count - 2, len(remaining))):
-            selected.append({**it, "role": "random"})
-    samples = []
-    for it in selected:
-        samples.append({"path": it["path"], "rel": it["rel"], "role": it["role"], "size": it["size"],
-                        "mtime": it["mtime_iso"], "sha256": sha256_file(Path(it["path"]))})
+    selected = [{**it, "role": "all"} for it in reversed(items_sorted)] if len(items_sorted) <= count else (
+        [{**items_sorted[-1], "role": "latest"}] if count == 1 else
+        [{**items_sorted[-1], "role": "latest"}, {**items_sorted[0], "role": "earliest"}] +
+        [{**it, "role": "random"} for it in random.Random(seed).sample(
+            [it for it in items_sorted if it["rel"] not in {items_sorted[-1]["rel"], items_sorted[0]["rel"]}],
+            min(count - 2, len(items_sorted) - 2))]
+    )
+    samples = [{**{k: it[k] for k in ("path", "rel", "role", "size")}, "mtime": it["mtime_iso"],
+                "sha256": sha256_file(Path(it["path"]))} for it in selected]
     return {"dir": str(base), "total": len(items), "count": len(samples), "seed": seed, "samples": samples}
 
 
@@ -237,17 +230,13 @@ def _aggregate_evaluation(acceptance: dict, evalset: dict, doc) -> dict:
     if not isinstance(entries, list):
         raise AuditError("评测结果文件应为数组，或形如 {\"results\": [...]} 的对象")
     criteria_ids = [c["id"] for c in acceptance.get("criteria") or []]
-    sample_by_key = {}
-    for s in samples:
-        sample_by_key[s["rel"]] = s
-        sample_by_key[str(s.get("path", ""))] = s
-        sample_by_key[s["sha256"]] = s
+    def _nk(v: str) -> str:
+        return re.sub(r"^(?:\./)+", "", str(v or "").replace("\\", "/"))
+
+    sample_by_key = {k: s for s in samples for k in (s["rel"], str(s.get("path", "")), s["sha256"])}
+    norm_idx = [(s, _nk(s["rel"]), _nk(s.get("path", ""))) for s in samples]
     # 固定样本完整性校验：磁盘内容哈希变化或缺失 → 样本过期
-    fresh = {}
-    for s in samples:
-        p = Path(s.get("path") or "")
-        cur = sha256_file(p) if p.is_file() else None
-        fresh[s["rel"]] = (cur is not None and cur == s.get("sha256"))
+    fresh = {s["rel"]: (Path(s.get("path") or "").is_file() and sha256_file(Path(s.get("path") or "")) == s.get("sha256")) for s in samples}
     stale_samples = [s["rel"] for s in samples if not fresh[s["rel"]]]
 
     norm_results = []
@@ -257,6 +246,14 @@ def _aggregate_evaluation(acceptance: dict, evalset: dict, doc) -> dict:
             raise AuditError(f"第 {i} 条评测结果不是对象")
         skey = r.get("sample")
         s = sample_by_key.get(skey)
+        if s is None and isinstance(skey, str) and (nk := _nk(skey.strip())):
+            hits = {x["rel"]: x for x, nr, np in norm_idx if nk in (nr, np)}
+            if not hits:
+                hits = {x["rel"]: x for x, nr, np in norm_idx if nr.endswith("/" + nk) or np.endswith("/" + nk)}
+            if len(hits) == 1:
+                s = next(iter(hits.values()))
+            elif len(hits) > 1:
+                raise AuditError(f"第 {i} 条评测结果样本路径有歧义（匹配 {len(hits)} 个样本）: {skey}")
         if s is None:
             raise AuditError(f"第 {i} 条评测结果引用了不在样本集中的样本: {skey}")
         cid = r.get("criterion")

@@ -447,6 +447,20 @@ class ToolIntegrationTests(unittest.TestCase):
         locators = [h["locator"] for h in out["secret_findings"]]
         self.assertTrue(any(l.startswith("settings.py:") for l in locators))
         self.assertFalse(any(l.startswith(".env:") for l in locators))  # .env 不读内容
+        # checks 与 precheck 区分源码 / 测试疑似密钥计数
+        prod_before = out["secret_finding_count"]
+        self.assertEqual(out["prod_secret_finding_count"], prod_before)
+        self.assertEqual(out["test_secret_finding_count"], 0)
+        write(p / "tests" / "test_auth.py", "fake = \"" + key + "\"\n")
+        out2 = json.loads(run_cli(self.home, "checks", "--target", str(p)).stdout)
+        self.assertEqual(out2["prod_secret_finding_count"], prod_before)
+        self.assertEqual(out2["test_secret_finding_count"], 1)
+        self.assertEqual(out2["secret_finding_count"], prod_before + 1)
+        from auditlib.bridge_precheck import run_precheck
+        pre = run_precheck(self.home, target_arg=str(p), slug_arg="chk-split")
+        self.assertEqual(pre["checks"]["prod_secret_finding_count"], prod_before)
+        self.assertEqual(pre["checks"]["test_secret_finding_count"], 1)
+        self.assertTrue(any(f"源码 {prod_before} / 测试 1" in c for c in pre["cues"]), pre["cues"])
 
     def test_calc(self):
         out = json.loads(run_cli(self.home, "calc", "--expr", "29.9 - 10 - 3.5").stdout)

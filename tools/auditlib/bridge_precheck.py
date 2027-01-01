@@ -76,6 +76,8 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
         di = dc.get("delivery_index") or {}
         active_flags = sorted(_active_flags(profile))
         secret_count = checks_out.get("secret_finding_count", 0) if isinstance(checks_out, dict) else 0
+        prod_secret_count = checks_out.get("prod_secret_finding_count", 0) if isinstance(checks_out, dict) else 0
+        test_secret_count = checks_out.get("test_secret_finding_count", 0) if isinstance(checks_out, dict) else 0
         json_invalid = checks_out.get("json_invalid", []) if isinstance(checks_out, dict) else []
 
         cues: list[str] = []
@@ -86,7 +88,10 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
         if cycles:
             cues.append(f"发现 {len(cycles)} 组 import 循环依赖示例（如 {cycles[0][0]} → {cycles[0][1]}）")
         if secret_count:
-            cues.append(f"静态扫描命中 {secret_count} 处疑似密钥模式（仅预览已脱敏，需人工确认是否假密钥/夹具）")
+            cues.append(
+                f"静态扫描命中 {secret_count} 处疑似密钥模式"
+                f"（源码 {prod_secret_count} / 测试 {test_secret_count}；仅预览已脱敏，需人工确认是否假密钥/夹具）"
+            )
         if json_invalid:
             cues.append(f"{len(json_invalid)} 个 JSON 文件解析失败")
         skipped_generated = checks_out.get("skipped_generated_files", 0) if isinstance(checks_out, dict) else 0
@@ -142,7 +147,10 @@ def run_precheck(home: Path, target_arg: str | None = None, slug_arg: str | None
             "checks": {
                 "json_checked": checks_out.get("json_checked") if isinstance(checks_out, dict) else None,
                 "json_invalid_count": len(json_invalid), "json_invalid_samples": json_invalid[:5],
-                "secret_finding_count": secret_count, "rc": rc_checks,
+                "secret_finding_count": secret_count,
+                "prod_secret_finding_count": prod_secret_count,
+                "test_secret_finding_count": test_secret_count,
+                "rc": rc_checks,
                 "skipped_generated_files": skipped_generated,
                 "skipped_generated_dirs": (checks_out.get("skipped_generated_dirs") or []) if isinstance(checks_out, dict) else [],
                 "skipped_generated_dirs_total": checks_out.get("skipped_generated_dirs_total", 0) if isinstance(checks_out, dict) else 0,

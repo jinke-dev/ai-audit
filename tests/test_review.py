@@ -313,6 +313,72 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(res["valid"], msg=res["errors"])
         self.assertTrue(any("历史格式" in w for w in res["warnings"]), res["warnings"])
 
+    def test_legacy_pre_gate_migration_preservation_and_anti_gaming(self):
+        adir, _, _ = self._prepare_valid()
+        # (a) pre-gate fixed P2 + P3 migrated while adding a new open finding -> valid with single warning
+        legacy_p2 = self._base_finding(id="F-001", priority="P2", status="fixed")
+        legacy_p3 = self._base_finding(id="F-002", title="文案拼写小问题", priority="P3", status="closed")
+        legacy_doc = {"findings": [legacy_p2, legacy_p3], "anti_patterns": [],
+                      "summary": {"total": 2, "open_p0": 0, "by_priority": {"P0": 0, "P1": 0, "P2": 1, "P3": 1}},
+                      "slug": "simple", "saved_at": "2026-12-18T12:00:00+08:00"}
+        (adir / "findings.json").write_text(json.dumps(legacy_doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        new_open = self._base_finding(id="F-003", title="新增待修问题", priority="P2", status="open")
+        self._save_findings(adir, [legacy_p2, legacy_p3, new_open])
+        migrated = json.loads((adir / "findings.json").read_text(encoding="utf-8"))
+        self.assertEqual(migrated["review_gate"], "v1")
+        by_id = {f["id"]: f for f in migrated["findings"]}
+        self.assertIs(by_id["F-001"].get("legacy_pre_gate_closure"), True)
+        self.assertIs(by_id["F-002"].get("legacy_pre_gate_closure"), True)
+        self.assertNotIn("legacy_pre_gate_closure", by_id["F-003"])
+        res_a = run_json(self.home, "validate", "--slug", "simple")
+        self.assertTrue(res_a["valid"], msg=res_a["errors"])
+        legacy_warns = [w for w in res_a["warnings"] if "legacy_pre_gate_closure" in w]
+        self.assertEqual(len(legacy_warns), 1, res_a["warnings"])
+        # 二次重存仍保留 legacy_pre_gate_closure
+        self._save_findings(adir, [legacy_p2, legacy_p3, new_open])
+        res_a2 = run_json(self.home, "validate", "--slug", "simple")
+        self.assertTrue(res_a2["valid"], msg=res_a2["errors"])
+
+        # (b) caller forging legacy_pre_gate_closure on a newly closed finding is stripped and rejected
+        forged = self._base_finding(id="F-004", title="伪造历史关单", priority="P2", status="fixed",
+                                    legacy_pre_gate_closure=True)
+        self._save_findings(adir, [legacy_p2, legacy_p3, new_open, forged])
+        after_forge = json.loads((adir / "findings.json").read_text(encoding="utf-8"))
+        f4 = next(f for f in after_forge["findings"] if f["id"] == "F-004")
+        self.assertNotIn("legacy_pre_gate_closure", f4)
+        res_b = run_json(self.home, "validate", "--slug", "simple", expect=1)
+        self.assertFalse(res_b["valid"])
+        self.assertTrue(any("F-004" in e and "缺少独立复核关单记录" in e for e in res_b["errors"]), res_b["errors"])
+
+        # (c) modifying legacy closed finding's description revokes exemption and blocks validate
+        tampered_p2 = dict(legacy_p2, description="改写后的描述内容")
+        self._save_findings(adir, [tampered_p2, legacy_p3, new_open])
+        after_mod = json.loads((adir / "findings.json").read_text(encoding="utf-8"))
+        f1 = next(f for f in after_mod["findings"] if f["id"] == "F-001")
+        self.assertNotIn("legacy_pre_gate_closure", f1)
+        res_c = run_json(self.home, "validate", "--slug", "simple", expect=1)
+        self.assertFalse(res_c["valid"])
+        self.assertTrue(any("F-001" in e and "缺少独立复核关单记录" in e for e in res_c["errors"]), res_c["errors"])
+
+        # (d) legacy P0 without review is NEVER exempted even before or after migration
+        legacy_p0 = self._base_finding(
+            id="F-010", title="高危未复核关单", priority="P0", status="fixed",
+            refutation={"attempts": ["复核调用链确认影响真实存在"], "conclusion": "maintain"},
+        )
+        legacy_p0_doc = {"findings": [legacy_p0], "anti_patterns": [],
+                         "summary": {"total": 1, "open_p0": 0, "by_priority": {"P0": 1, "P1": 0, "P2": 0, "P3": 0}},
+                         "slug": "simple", "saved_at": "2026-12-18T12:00:00+08:00"}
+        (adir / "findings.json").write_text(json.dumps(legacy_p0_doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        res_d1 = run_json(self.home, "validate", "--slug", "simple", expect=1)
+        self.assertFalse(res_d1["valid"])
+        self.assertTrue(any("F-010" in e and "缺少独立复核关单记录" in e for e in res_d1["errors"]), res_d1["errors"])
+        self._save_findings(adir, [legacy_p0])
+        migrated_p0 = json.loads((adir / "findings.json").read_text(encoding="utf-8"))
+        self.assertNotIn("legacy_pre_gate_closure", migrated_p0["findings"][0])
+        res_d2 = run_json(self.home, "validate", "--slug", "simple", expect=1)
+        self.assertFalse(res_d2["valid"])
+        self.assertTrue(any("F-010" in e and "缺少独立复核关单记录" in e for e in res_d2["errors"]), res_d2["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()

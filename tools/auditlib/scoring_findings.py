@@ -154,6 +154,7 @@ def _validate_findings_doc(doc, rubric: dict, evidence_ids=None, errors=None, wa
         if not isinstance(rh, list):
             errors.append(f"finding {fid} 的 reopen_history 必须是数组")
             rh = []
+        # legacy_pre_gate_closure 仅供 _preserve_review_closure 从既有磁盘档案迁移保留，禁止调用方自声明绕过复核门槛
         out_findings.append({
             "id": fid, "title": title, "priority": priority, "status": status,
             "description": desc, "evidence": evs, "rules": [str(x) for x in rules],
@@ -205,7 +206,15 @@ _CLOSURE_SIG_KEYS = ("title", "priority", "description", "evidence", "rules", "r
 
 
 def _finding_closure_sig(f: dict) -> str:
-    payload = {k: f.get(k) for k in _CLOSURE_SIG_KEYS}
+    payload = {
+        "title": str(f.get("title") or "").strip(),
+        "priority": f.get("priority"),
+        "description": str(f.get("description") or "").strip(),
+        "evidence": f.get("evidence") or [],
+        "rules": [str(x) for x in (f.get("rules") or [])],
+        "refutation": f.get("refutation"),
+        "category": str(f.get("category") or ""),
+    }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
 
 
@@ -233,6 +242,7 @@ def _preserve_review_closure(old_doc, new_doc, explicit_clear_ids=None) -> list:
     if not isinstance(old_rows, list):
         return preserved
     old_map = {str(f.get("id")): f for f in old_rows if isinstance(f, dict) and f.get("id")}
+    old_is_pre_gate = isinstance(old_doc, dict) and old_doc.get("review_gate") != "v1"
     for f in new_doc.get("findings") or []:
         if not isinstance(f, dict):
             continue
@@ -253,6 +263,11 @@ def _preserve_review_closure(old_doc, new_doc, explicit_clear_ids=None) -> list:
                 if not f.get(k) and old.get(k):
                     f[k] = old.get(k)
             carried_closure = True
+        elif (same_content and f.get("status") in ("fixed", "closed") and old.get("status") == f.get("status")
+              and not f.get("closed_by_review") and not old.get("closed_by_review")
+              and str(f.get("priority") or "").upper() != "P0"
+              and (old_is_pre_gate or old.get("legacy_pre_gate_closure") is True)):
+            f["legacy_pre_gate_closure"] = True
         if same_content:
             for k in ("found_by_review", "reopen_history"):
                 if not f.get(k) and old.get(k):
